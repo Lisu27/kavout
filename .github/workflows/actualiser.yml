@@ -1,0 +1,78 @@
+name: Actualiser les feuilles et mettre en ligne
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      saison:
+        description: "Relire tout le calendrier"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "*/15 10-22 * * *"   # toutes les 15 min en journée (heure UTC)
+    - cron: "20 3 * * 1"         # calendrier complet le lundi matin
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: kavout
+  cancel-in-progress: false
+jobs:
+  kavout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Réveiller le serveur privé
+        id: reveil
+        continue-on-error: true
+        run: python3 robot/reveil.py
+      - name: Robot
+        id: robot
+        if: github.event_name != 'push'
+        continue-on-error: true
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          TSDB_KEY: ${{ secrets.TSDB_KEY }}
+          TOUT: ${{ github.event.schedule == '20 3 * * 1' || inputs.saison }}
+        run: |
+          if [ "$TOUT" = "true" ]; then python3 robot/actualiser.py --saison; else python3 robot/actualiser.py --si-utile; fi
+      - name: Base de joueurs (le lundi)
+        id: joueurs
+        if: github.event.schedule == '20 3 * * 1' || inputs.saison
+        continue-on-error: true
+        timeout-minutes: 60
+        run: python3 robot/joueurs.py
+      - name: Enregistrer
+        id: enregistrer
+        run: |
+          git config user.name "robot-kavout"
+          git config user.email "robot-kavout@users.noreply.github.com"
+          git add -A data
+          if git diff --cached --quiet; then echo "change=non" >> "$GITHUB_OUTPUT"; else
+            git commit -qm "Feuilles actualisées" && git pull --rebase -q origin main && git push -q && echo "change=oui" >> "$GITHUB_OUTPUT"; fi
+      - name: Préparer le site
+        if: github.event_name == 'push' || steps.enregistrer.outputs.change == 'oui'
+        run: |
+          mkdir _site && cp -r index.html styles.css sw.js manifest.webmanifest js assets fonts icons data _site/
+          E=$( (cat index.html styles.css sw.js manifest.webmanifest; find js assets fonts icons -type f -print0 | LC_ALL=C sort -z | xargs -0 cat) | sha1sum | cut -c1-12)
+          sed -i "s/kavout-appli-dev/kavout-appli-$E/" _site/sw.js
+      - uses: actions/configure-pages@v5
+        if: github.event_name == 'push' || steps.enregistrer.outputs.change == 'oui'
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' || steps.enregistrer.outputs.change == 'oui'
+      - id: pages
+        uses: actions/deploy-pages@v4
+        if: github.event_name == 'push' || steps.enregistrer.outputs.change == 'oui'
+      # En dernier : le site est déjà publié, puis le passage vire au rouge (GitHub envoie un mail).
+      - name: Signaler les pannes
+        if: ${{ !cancelled() && (steps.reveil.outcome == 'failure' || steps.robot.outcome == 'failure' || steps.joueurs.outcome == 'failure') }}
+        run: |
+          echo "::error::Une étape a échoué : ouvre ce passage pour lire son message."
+          exit 1

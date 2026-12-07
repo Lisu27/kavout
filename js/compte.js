@@ -1,0 +1,163 @@
+// Comptes de la cellule et partage automatique des avis (serveur privé Supabase, sans bibliothèque).
+// Hors ligne : tout se lit et s'écrit sur l'appareil, puis part au serveur dès que le réseau revient.
+import { CONFIG } from './config.js';
+import * as S from './store.js';
+const SESS = 'kavout.session', SYNC = 'kavout.sync', URLS = CONFIG.url.trim().replace(/\/+$/, ''), CLE = CONFIG.cle.trim();
+const JOURS_SANS_CONTACT = 30;
+let ses = lire(SESS), sync = lire(SYNC) || { seq: 0, vus: {} }, enCours = null, minuterie = null, ecouteurs = [], erreurs = 0;
+export const etat = { texte: '', bloque: '', dernier: sync.dernier || 0 };
+function lire(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } }
+const garder = () => { sync.dernier = etat.dernier; try { localStorage.setItem(SYNC, JSON.stringify(sync)); } catch (_) { dispatchEvent(new CustomEvent('kavout-plein')); } };
+const garderSes = () => ses ? localStorage.setItem(SESS, JSON.stringify(ses)) : localStorage.removeItem(SESS);
+export const actif = () => !!(URLS && CLE);
+export const connecte = () => !!(ses?.membre && ses.membre.actif);
+export const membre = () => ses?.membre || null;
+export const admin = () => !actif() || ses?.membre?.role === 'admin';
+export const perime = () => connecte() && Date.now() - (ses.contact || 0) > JOURS_SANS_CONTACT * 864e5;
+export const surEtat = f => ecouteurs.push(f);
+const dire = t => { etat.texte = t; ecouteurs.forEach(f => f()); };
+class Refus extends Error { constructor(m, code) { super(m); this.code = code; } }
+
+async function appel(chemin, { methode = 'GET', corps, jeton, signal } = {}) {
+  const ab = new AbortController(), t = setTimeout(() => ab.abort(), 20000); signal?.addEventListener('abort', () => ab.abort());
+  try {
+    return await fetch(URLS + chemin, { method: methode, signal: ab.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+      headers: { apikey: CLE, ...(jeton ? { Authorization: `Bearer ${jeton}` } : {}), ...(corps !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: corps !== undefined ? JSON.stringify(corps) : undefined });
+  } finally { clearTimeout(t); }
+}
+const json = async r => { if (!/json/.test(r.headers.get('content-type') || '')) throw new Error('réponse inattendue'); return r.json(); };   // portail Wi-Fi
+function poserJetons(d) { ses = { ...(ses || {}), acces: d.access_token, suite: d.refresh_token, fin: Date.now() + (d.expires_in || 3600) * 1000 }; garderSes(); }
+let renouvellement = null;
+async function jeton(force) {
+  if (!ses?.suite) throw new Refus('session', 401);
+  if (!force && ses.acces && Date.now() < ses.fin - 60000) return ses.acces;
+  return renouvellement ||= (async () => {
+    const faire = async () => {
+      const l = lire(SESS); if (l?.suite && l.suite !== ses?.suite) { ses = l; if (Date.now() < ses.fin - 60000) return ses.acces; }   // un autre onglet vient de le faire
+      const r = await appel('/auth/v1/token?grant_type=refresh_token', { methode: 'POST', corps: { refresh_token: ses.suite } });
+      if ([400, 401, 403].includes(r.status)) { await json(r); throw new Refus('session', 401); }
+      if (!r.ok) throw new Error('serveur ' + r.status);
+      poserJetons(await json(r)); return ses.acces;
+    };
+    try { return navigator.locks ? await navigator.locks.request('kavout-jeton', faire) : await faire(); } finally { renouvellement = null; }
+  })();
+}
+async function avecJeton(chemin, o = {}) {
+  let r = await appel(chemin, { ...o, jeton: await jeton() });
+  if (r.status === 401) r = await appel(chemin, { ...o, jeton: await jeton(true) });
+  return r;
+}
+export const relais = (chemin, signal) => avecJeton('/functions/v1/kavout?bsd=' + encodeURIComponent(chemin), { signal });
+
+/* ---------- connexion */
+async function lireMembre() {
+  const r = await avecJeton('/rest/v1/membres?select=uid,id,nom,role,actif,doit_changer,email');
+  if (r.status === 401) throw new Refus('session', 401);
+  if (!r.ok) throw new Error('serveur ' + r.status);
+  const l = await json(r); if (!Array.isArray(l)) throw new Error('réponse inattendue');
+  const uid = jwt(ses.acces)?.sub, m = l.find(x => x.uid === uid) || null;
+  equipe = l; return m;
+}
+export let equipe = [];
+const jwt = t => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (_) { return null; } };
+/** Renvoie '' si tout va bien, sinon la raison à afficher. `reprendre(nom)` demande l'accord pour les notes déjà présentes. */
+export async function connexion(email, passe, reprendre) {
+  let r; const avant = S.moi();
+  try { r = await appel('/auth/v1/token?grant_type=password', { methode: 'POST', corps: { email: email.trim().toLowerCase(), password: passe } }); } catch (_) { return 'Pas de réseau : la première connexion demande internet.'; }
+  if (r.status === 429) return 'Trop d\'essais : attends quelques minutes.';
+  if (r.status === 400 || r.status === 401 || r.status === 403 || r.status === 422) return 'Adresse ou mot de passe incorrect, ou compte coupé.';
+  if (!r.ok) return 'Le serveur de la cellule ne répond pas. Réessaie dans un instant.';
+  const ancienne = ses;
+  try {
+    poserJetons(await json(r)); const m = await lireMembre();
+    if (!m || !m.actif) { ses = null; garderSes(); return 'Ce compte n\'a pas accès à Kavout. Vois avec l\'administrateur.'; }
+    if (avant && avant.uid && avant.uid !== m.uid) { S.effacerAppareil(); sync = { seq: 0, vus: {} }; }   // l'appareil servait à un autre compte
+    else if (avant && !avant.uid) { if (reprendre(avant.nom)) S.adopter(avant.id, m); else S.effacerAppareil(); sync = { seq: 0, vus: {} }; }
+    ses.membre = m; ses.contact = Date.now(); garderSes(); etat.bloque = ''; S.compte(m); garder();
+    synchroniser(); return '';
+  } catch (_) { ses = ancienne; garderSes(); return 'Le serveur de la cellule ne répond pas. Réessaie dans un instant.'; }
+}
+export async function changerPasse(nouveau) {
+  try {
+    const r = await avecJeton('/auth/v1/user', { methode: 'PUT', corps: { password: nouveau } });
+    if (!r.ok) { const d = await json(r).catch(() => ({})); return /same/i.test(d.error_code || d.msg || '') ? 'Choisis un mot de passe différent de l\'ancien.' : /reauth/i.test(d.error_code || d.msg || '') ? 'Déconnecte-toi, reconnecte-toi, puis recommence.' : 'Mot de passe refusé : plus long ou plus varié.'; }
+    await avecJeton('/rest/v1/rpc/mot_de_passe_change', { methode: 'POST', corps: {} });
+    ses.membre.doit_changer = false; garderSes(); return '';
+  } catch (_) { return 'Pas de réseau : réessaie plus tard.'; }
+}
+async function oublierFeuilles() { try { const c = await caches.open('kavout-donnees'); for (const k of await c.keys()) if (k.url.includes('/data/bsd/')) await c.delete(k); } catch (_) { /* ignoré */ } }
+/** Efface tout de l'appareil. */
+export async function deconnexion() {
+  const s = ses; ses = null; sync = { seq: 0, vus: {} }; etat.dernier = 0; clearTimeout(minuterie); S.effacerAppareil(); await oublierFeuilles();
+  if (s?.acces) appel('/auth/v1/logout?scope=local', { methode: 'POST', jeton: s.acces }).catch(() => {});
+}
+function verrouiller(raison, effacer) {
+  etat.bloque = raison; clearTimeout(minuterie);
+  if (effacer) { ses = null; sync = { seq: 0, vus: {} }; S.effacerAppareil(); oublierFeuilles(); } else if (ses) { delete ses.acces; delete ses.suite; if (ses.membre) ses.membre = { ...ses.membre, actif: false }; garderSes(); }
+  dire('Accès fermé');
+}
+
+/* ---------- partage automatique */
+const k = (t, id) => t + '/' + id;
+export function enAttente() { let n = 0; if (connecte()) for (const [t, r] of S.chaque()) if (!local(t, r) && sync.vus[k(t, r.id)] !== r.maj) n++; return n; }
+/** Le match d'exemple reste sur l'appareil. */
+const local = (t, r) => r.id.startsWith('perso-exemple') || r.id.startsWith('m-exemple-') || /(^|\|)m-exemple-/.test(r.id);
+const envoyable = r => r.id.length < 300 && JSON.stringify(r).length < 390000;
+export function synchroniser() { if (!actif() || !connecte() || !ses.suite) return Promise.resolve(); return enCours ||= tour().finally(() => { enCours = null; }); }
+async function tour() {
+  if (navigator.onLine === false) { dire(attente()); return; }
+  try {
+    const m = await lireMembre();
+    if (!m) return verrouiller('Ce compte n\'a plus accès à Kavout.', false);
+    if (!m.actif) return verrouiller('Ce compte a été coupé par l\'administrateur. Les données de cet appareil ont été effacées.', true);
+    if (m.nom !== ses.membre.nom || m.role !== ses.membre.role) S.compte(m);
+    ses.membre = m; ses.contact = Date.now(); garderSes();
+    let recus = 0;
+    const recevoir = async () => { for (;;) {
+      const r = await avecJeton(`/rest/v1/recs?select=type,data,seq&seq=gt.${sync.seq}&order=seq.asc&limit=500`);
+      if (!r.ok) throw new Error('serveur ' + r.status);
+      const l = await json(r); if (!Array.isArray(l)) throw new Error('réponse inattendue'); if (!l.length) break;
+      const d = { recs: {} }; for (const x of l) { const v = x.data; if (!v?.id) continue; (d.recs[x.type] ||= {})[v.id] = v; sync.vus[k(x.type, v.id)] = v.maj; sync.seq = Math.max(sync.seq, x.seq); }
+      recus += S.fusionner(d, true); if (l.length < 500) break;
+    } };
+    await recevoir();
+    const sale = []; for (const [t, r] of S.chaque()) if (!local(t, r) && sync.vus[k(t, r.id)] !== r.maj && envoyable(r)) sale.push([t, r]);
+    sale.sort((a, b) => !!a[1].suppr - !!b[1].suppr);   // les nouvelles places avant les effacements
+    let refuses = 0;
+    for (let i = 0; i < sale.length;) {
+      const lot = []; let o = 0; while (i < sale.length && lot.length < 200 && o < 1500000) { o += JSON.stringify(sale[i][1]).length; lot.push(sale[i++]); }
+      const copies = lot.map(([type, r]) => ({ type, data: JSON.parse(JSON.stringify(r)) })), r = await avecJeton('/rest/v1/rpc/pousser', { methode: 'POST', corps: { p: copies } });
+      if (!r.ok) throw new Error('serveur ' + r.status);
+      const d = await json(r), envoye = new Map(copies.map(x => [k(x.type, x.data.id), x.data.maj]));
+      for (const x of d.pris || []) { const c = k(x.type, x.id); sync.vus[c] = x.maj; for (const [t, q] of lot) if (t === x.type && q.id === x.id && q.maj === envoye.get(c) && q.maj !== x.maj) S.dater(t, q.id, x.maj); }
+      for (const x of d.refus || []) { const id = x.data?.id || x.id; refuses++; S.imposer(x.type, id, x.data); if (x.data) sync.vus[k(x.type, id)] = x.data.maj; recus++; }
+    }
+    if (sale.length) await recevoir();
+    etat.dernier = Date.now(); erreurs = 0; garder();
+    if (recus) S.enregistrer();
+    if (refuses) dispatchEvent(new CustomEvent('kavout-refus', { detail: refuses }));
+    dire('À jour avec la cellule');
+  } catch (err) {
+    if (err.code === 401) return verrouiller('Ta session a expiré : reconnecte-toi. Tes notes sont gardées sur cet appareil.', false);
+    garder(); erreurs++; dire(attente());
+  }
+}
+const attente = () => { const n = enAttente(); return n ? `${n} élément${n > 1 ? 's' : ''} à envoyer dès que possible` : 'Cellule : hors ligne'; };
+/** Quelques secondes après une note, pas à chaque lettre. */
+export function bientot() { if (!actif() || !connecte()) return; clearTimeout(minuterie); minuterie = setTimeout(synchroniser, Math.min(60000, 4000 * (1 + erreurs))); }
+
+/* ---------- gestion des comptes (administrateur) */
+export async function chargerEquipe() { try { await lireMembre(); return equipe; } catch (_) { return equipe; } }
+export async function gerer(corps) {
+  try { const r = await avecJeton('/functions/v1/kavout', { methode: 'POST', corps }); const d = await json(r).catch(() => ({})); return r.ok ? '' : d.erreur || 'Le serveur a refusé.'; }
+  catch (_) { return 'Pas de réseau, ou fonction « kavout » pas encore installée sur le serveur.'; }
+}
+export async function verifierRelais() { const r = await relais('/api/v2/leagues/?limit=200'); return r.status; }
+/** Mot de passe de départ lisible, donné une fois à la personne, qui doit le changer. */
+export function passeDepart() { const a = 'abcdefghjkmnpqrstuvwxyz23456789', n = crypto.getRandomValues(new Uint32Array(15)); return [...n].map((x, i) => a[x % a.length] + (i % 5 === 4 && i < 14 ? '-' : '')).join(''); }
+if (actif()) {
+  S.surEcriture(bientot);
+  addEventListener('online', synchroniser); document.addEventListener('visibilitychange', () => synchroniser());   // aussi en quittant l'appli
+  addEventListener('storage', e => { if (e.key === SESS) { const l = lire(SESS); if (!l || l.membre?.uid !== ses?.membre?.uid) location.reload(); else ses = l; } });
+  setInterval(() => !document.hidden && synchroniser(), 45000);
+}
