@@ -58,18 +58,18 @@ jobs:
           if git diff --cached --quiet; then echo "change=non" >> "$GITHUB_OUTPUT"; else
             git commit -qm "Feuilles actualisées" && git pull --rebase -q origin main && git push -q && echo "change=oui" >> "$GITHUB_OUTPUT"; fi
       - name: Préparer le site
-        if: github.event_name == 'push' || steps.enregistrer.outputs.change == 'oui'
+        if: github.event_name != 'schedule' || steps.enregistrer.outputs.change == 'oui'
         run: |
           mkdir _site && cp -r index.html styles.css sw.js manifest.webmanifest js assets fonts icons data _site/
           E=$( (cat index.html styles.css sw.js manifest.webmanifest; find js assets fonts icons -type f -print0 | LC_ALL=C sort -z | xargs -0 cat) | sha1sum | cut -c1-12)
           sed -i "s/kavout-appli-dev/kavout-appli-$E/" _site/sw.js
       - uses: actions/configure-pages@v5
-        if: github.event_name == 'push' || steps.enregistrer.outputs.change == 'oui'
+        if: github.event_name != 'schedule' || steps.enregistrer.outputs.change == 'oui'
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'push' || steps.enregistrer.outputs.change == 'oui'
+        if: github.event_name != 'schedule' || steps.enregistrer.outputs.change == 'oui'
       - id: pages
         uses: actions/deploy-pages@v4
-        if: github.event_name == 'push' || steps.enregistrer.outputs.change == 'oui'
+        if: github.event_name != 'schedule' || steps.enregistrer.outputs.change == 'oui'
       # En dernier : le site est déjà publié, puis le passage vire au rouge (GitHub envoie un mail).
       - name: Signaler les pannes
         if: ${{ !cancelled() && (steps.reveil.outcome == 'failure' || steps.robot.outcome == 'failure' || steps.joueurs.outcome == 'failure') }}

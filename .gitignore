@@ -1,6 +1,7 @@
 __pycache__/
 .DS_Store
 .claude/
-# Les carnets des recruteurs ne doivent jamais partir sur GitHub
-kavout-*.json
-kavout-*.csv
+# Secrets
+.env*
+# Les carnets et exports des recruteurs ne doivent jamais partir sur GitHub
+kavout-*
