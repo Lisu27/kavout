@@ -5,3 +5,6 @@ __pycache__/
 .env*
 # Les carnets et exports des recruteurs ne doivent jamais partir sur GitHub
 kavout-*
+
+# Dossiers de travail locaux, jamais publiés
+/_local/
