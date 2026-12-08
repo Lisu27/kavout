@@ -75,6 +75,11 @@ create table if not exists public.effectifs (
   maj bigint not null default 0          -- posé par la base, en millisecondes : les appareils ne relisent que le neuf
 );
 create index if not exists effectifs_maj on public.effectifs (maj, id);
+-- Identifiants du même joueur chez les fournisseurs, en texte : {"transfermarkt": "…", "statsbomb": "…"}. L'application ne les affiche pas.
+alter table public.effectifs add column if not exists ids jsonb not null default '{}';
+alter table public.effectifs drop constraint if exists effectifs_ids_check;
+alter table public.effectifs add constraint effectifs_ids_check
+  check (jsonb_typeof(ids) = 'object' and not jsonb_path_exists(ids, 'strict $.* ? (@.type() != "string")'));
 create or replace function prive.dater_effectif() returns trigger
 language plpgsql set search_path = ''
 as $$

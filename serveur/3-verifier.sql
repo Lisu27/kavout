@@ -1,7 +1,7 @@
 -- KAVOUT : contrôle de la protection. Colle et Run : tout est annulé à la fin, rien ne reste dans la base.
 begin;
 do $$
-declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; ob jsonb; bil jsonb; li jsonb; en jsonb; m1 bigint;
+declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; ob jsonb; bil jsonb; li jsonb; en jsonb; faux jsonb; m1 bigint;
   e1 text := 'as-00000000-0000-4000-8000-000000000001';
   t bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
 begin
@@ -73,6 +73,13 @@ begin
   perform pg_sleep(0.01);
   update public.effectifs set retire = true where id = e1;
   select count(*) into n from public.effectifs where id = e1 and retire and maj > m1; if n <> 1 then raise exception 'ECHEC 29 : la synchro ne corrige pas un effectif'; end if;
+  select maj into m1 from public.effectifs where id = e1 and ids = '{}'; perform pg_sleep(0.01);
+  update public.effectifs set ids = '{"transfermarkt": "essai-1", "reep": "essai-2"}' where id = e1;
+  select count(*) into n from public.effectifs where id = e1 and ids->>'reep' = 'essai-2' and maj > m1;
+  if n <> 1 then raise exception 'ECHEC 77 : la synchro n''ecrit pas les identifiants d''un effectif, ou les appareils ne les relisent pas'; end if;
+  foreach faux in array array['[]', '"x"', '{"a": 1}', '{"a": null}', '{"a": ["x"]}', '{"a": {"b": "x"}}']::jsonb[] loop
+    begin update public.effectifs set ids = faux where id = e1; raise exception 'ECHEC 78 : identifiants mal formes acceptes'; exception when check_violation then null; end;
+  end loop;
   begin delete from public.effectifs where id = e1; raise exception 'ECHEC 30 : la synchro efface un effectif'; exception when insufficient_privilege then null; end;
   x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'joueur', 'data', jsonb_build_object('id', e1, 'maj', t, 'nom', 'Joueur Essai'))));
   if jsonb_array_length(x->'pris') <> 1 then raise exception 'ECHEC 31 : la synchro n''ecrit pas une fiche joueur'; end if;
@@ -256,4 +263,4 @@ begin
   perform set_config('role', 'postgres', true);
 end $$;
 rollback;
-select 'Protection verifiee : 76 controles reussis' as resultat;
+select 'Protection verifiee : 78 controles reussis' as resultat;
