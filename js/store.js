@@ -89,6 +89,9 @@ export function fusionner(d, silencieux) {
 }
 export const taille = () => JSON.stringify(db).length;
 export const exporter = () => ({ application: 'kavout', version: 1, exporte: new Date().toISOString(), par: profil?.nom, recs: db.recs });
+/** Deux avis réunis : aucun texte, point ou étiquette ne se perd. */
+const reunis = (a, b, textes) => ({ tags: { ...a.tags, ...b.tags }, etiquettes: [...new Set([...(a.etiquettes || []), ...(b.etiquettes || [])])],
+  ...Object.fromEntries(textes.map(k => [k, [...new Set([a[k], b[k]].filter(Boolean))].join('\n')])) });
 /** Regroupe deux joueurs (ex. saisi à la main au stade, puis arrivé par la feuille officielle). */
 export function regrouper(ancien, nouveau, infos) {
   if (!ancien || ancien === nouveau || !idValide(nouveau)) return;
@@ -96,16 +99,17 @@ export function regrouper(ancien, nouveau, infos) {
   if (ja || jn) { poser('joueur', nouveau, { ...(ja || {}), ...(jn || {}), ...(infos || {}) }); if (ja) retirer('joueur', ancien, nouveau); }
   for (const o of tous('obs')) if (o.joueur === ancien) {
     const id = [o.match, nouveau, o.par].join('|'), deja = lire('obs', id);
-    poser('obs', id, deja ? { ...o, ...deja, notes: [...(o.notes || []), ...(deja.notes || [])], texte: [o.texte, deja.texte].filter(Boolean).join('\n'), joueur: nouveau } : { ...o, joueur: nouveau, de: o.id });
+    poser('obs', id, deja ? { ...o, ...deja, ...reunis(o, deja, ['texte']), notes: [...(o.notes || []), ...(deja.notes || [])], joueur: nouveau } : { ...o, joueur: nouveau, de: o.id });
     retirer('obs', o.id, id);
   }
   for (const e of tous('eval')) if (e.joueur === ancien) {
     const id = [nouveau, e.par].join('|'), deja = lire('eval', id);
-    poser('eval', id, { ...e, ...(deja || {}), joueur: nouveau, de: e.id }); retirer('eval', e.id, id);
+    poser('eval', id, { ...e, ...(deja || {}), ...(deja ? reunis(e, deja, ['forces', 'faiblesses', 'synthese']) : {}), joueur: nouveau, de: e.id }); retirer('eval', e.id, id);
   }
   for (const l of tous('liste')) if ((l.items || []).some(i => i.joueur === ancien)) {
-    const vus = new Set();
-    poser('liste', l.id, { items: l.items.map(i => i.joueur === ancien ? { ...i, joueur: nouveau } : i).filter(i => !vus.has(i.joueur) && vus.add(i.joueur)) });
+    const items = new Map();
+    for (const i of l.items) { const k = i.joueur === ancien ? nouveau : i.joueur, a = items.get(k); items.set(k, a ? { ...i, ...a, note: [...new Set([a.note, i.note].filter(Boolean))].join(' · ') } : { ...i, joueur: k }); }
+    poser('liste', l.id, { items: [...items.values()] });
   }
   for (const f of tous('feuille')) for (const c of ['dom', 'ext']) if (f[c]?.joueurs?.some(j => j.id === ancien))
     poser('feuille', f.id, { [c]: { ...f[c], joueurs: f[c].joueurs.map(j => j.id === ancien ? { ...j, id: nouveau } : j) } });

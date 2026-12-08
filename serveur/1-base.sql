@@ -15,8 +15,9 @@ create table if not exists public.membres (
   cree timestamptz not null default now()
 );
 -- Posée à part pour que relancer ce fichier mette aussi à jour une table existante. « lecteur » : lit le carnet, n'écrit jamais.
+-- « synchro » : le service de liaison avec app_scout. Lit le carnet, écrit les effectifs et les fiches joueurs, rien d'autre.
 alter table public.membres drop constraint if exists membres_role_check;
-alter table public.membres add constraint membres_role_check check (role in ('admin', 'recruteur', 'lecteur'));
+alter table public.membres add constraint membres_role_check check (role in ('admin', 'recruteur', 'lecteur', 'synchro'));
 create table if not exists public.recs (
   type text not null, id text not null,
   maj bigint not null, data jsonb not null,
@@ -49,12 +50,46 @@ grant select on public.recs to service_role;
 
 drop policy if exists "membres actifs" on public.membres;
 create policy "membres actifs" on public.membres for select to authenticated
-  using (uid = (select auth.uid()) or (select prive.role_actif()) in ('admin', 'recruteur'));
+  using (uid = (select auth.uid()) or (select prive.role_actif()) in ('admin', 'recruteur', 'synchro'));
 drop policy if exists "carnet de la cellule" on public.recs;
 create policy "carnet de la cellule" on public.recs for select to authenticated
   using ((select prive.role_actif()) is not null);
 
--- Seule porte d'écriture. La version la plus récente gagne, l'ancienne part dans l'historique.
+-- Effectifs venus d'app_scout (privés : jamais dans le dépôt public). Un joueur parti n'est pas effacé, il passe « retire ».
+create table if not exists public.effectifs (
+  id text primary key check (id ~ '^as-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+  comp text, club text,
+  nom text not null check (length(nom) between 1 and 120),
+  poste text, num integer, naissance integer, nationalite text, taille integer, pied text,
+  photo_url text check (photo_url like 'https://%'),
+  alias text[] not null default '{}',   -- anciens ids « bsd-… » et « m-… » du même joueur
+  retire boolean not null default false,
+  maj bigint not null default 0          -- posé par la base, en millisecondes : les appareils ne relisent que le neuf
+);
+create index if not exists effectifs_maj on public.effectifs (maj, id);
+create or replace function prive.dater_effectif() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if tg_op = 'UPDATE' and to_jsonb(new) - 'maj' = to_jsonb(old) - 'maj' then new.maj := old.maj;   -- renvoi à l'identique : rien à relire
+  else new.maj := (extract(epoch from clock_timestamp()) * 1000)::bigint; end if;
+  return new;
+end $$;
+revoke all on function prive.dater_effectif() from public, anon, authenticated;
+drop trigger if exists dater on public.effectifs;
+create trigger dater before insert or update on public.effectifs for each row execute function prive.dater_effectif();
+alter table public.effectifs enable row level security;
+revoke all on public.effectifs from public, anon, authenticated;
+grant select, insert, update on public.effectifs to authenticated;   -- les règles ci-dessous disent qui
+drop policy if exists "effectifs lus" on public.effectifs;
+create policy "effectifs lus" on public.effectifs for select to authenticated using ((select prive.role_actif()) is not null);
+drop policy if exists "effectifs ajoutes" on public.effectifs;
+create policy "effectifs ajoutes" on public.effectifs for insert to authenticated with check ((select prive.role_actif()) = 'synchro');
+drop policy if exists "effectifs corriges" on public.effectifs;
+create policy "effectifs corriges" on public.effectifs for update to authenticated
+  using ((select prive.role_actif()) = 'synchro') with check ((select prive.role_actif()) = 'synchro');
+
+-- Seule porte d'écriture du carnet. La version la plus récente gagne, l'ancienne part dans l'historique.
 -- Effacer l'avis d'un autre, une fiche joueur ou un match : administrateur seulement, sauf fusion d'un doublon saisi à la main.
 create or replace function public.pousser(p jsonb) returns jsonb
 language plpgsql security definer set search_path = ''
@@ -67,7 +102,7 @@ declare
   deplace constant text[] := '{id,joueur,de,maj,majPar}';   -- les seuls champs qu'une fusion change dans un avis
 begin
   select m.role, m.id into v_role, v_id from public.membres m where m.uid = auth.uid() and m.actif;
-  if v_role is null or v_role not in ('admin', 'recruteur') then raise exception 'acces refuse' using errcode = '42501'; end if;
+  if v_role is null or v_role not in ('admin', 'recruteur', 'synchro') then raise exception 'acces refuse' using errcode = '42501'; end if;
   if jsonb_typeof(p) is distinct from 'array' or jsonb_array_length(p) > 300 then raise exception 'envoi invalide' using errcode = '22023'; end if;
   perform pg_advisory_xact_lock(7203511);   -- un envoi à la fois : « seq » suit l'ordre réel
   for x in select * from jsonb_array_elements(p) loop
@@ -87,7 +122,9 @@ begin
       continue;
     end if;
     v_ok := true;
-    if v_role <> 'admin' then
+    if v_role = 'synchro' then
+      v_ok := v_type = 'joueur' and not v_suppr;   -- les fiches seulement, jamais d'effacement
+    elsif v_role <> 'admin' then
       if v_type in ('obs', 'eval', 'suivi') then
         if v_suppr then
           -- un regroupement de doublons déplace l'avis (« vers ») : il doit exister à sa nouvelle place

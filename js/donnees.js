@@ -1,6 +1,7 @@
 // Feuilles et calendriers publiés par le robot (data/), relus régulièrement, + corrections du recruteur par-dessus.
 import * as S from './store.js';
 import * as B from './source.js';
+import * as E from './effectifs.js';
 export const D = { index: null, matchs: new Map(), comps: [], erreur: null, horsLigne: false, complet: false };
 const feuilles = new Map(), directs = new Map();      // directs : scores reçus de la source en direct
 let reserve = false;      // vrai si une réponse vient de la mise de côté et non du réseau
@@ -24,19 +25,35 @@ async function remplir(lire) {
   D.complet = lots.every(Boolean); D.index = idx; D.comps = idx.comps;
   return true;
 }
-/* ---------- base de joueurs (effectifs Wikipédia + Wikidata, data/joueurs.json) : lue une fois, gardée hors ligne */
-let indicatifs = null, base = null, enLecture = null, parReseau = false;
+/* ---------- base de joueurs : effectifs d'app_scout (privés, effectifs.js) ; data/joueurs.json (Wikipédia + Wikidata)
+   pour les clubs pas encore repris, les logos, et l'appli sans compte. */
+let indicatifs = null, base = null, publique = null, enLecture = null, parReseau = false;
+function composer() {
+  const repris = E.clubs(), clubs = {};
+  for (const [n, c] of Object.entries(publique?.clubs || {})) {
+    const x = repris.get(S.slug(n)); repris.delete(S.slug(n));
+    // Moins de 11 joueurs repris : effectif incomplet, il s'ajoute à l'ancien au lieu de le remplacer.
+    clubs[n] = !x ? c : { ...c, joueurs: x.joueurs.length >= 11 ? x.joueurs : [...x.joueurs, ...c.joueurs.filter(j => !x.joueurs.some(y => memeNom(y.nom, j.nom)))] };
+  }
+  for (const x of repris.values()) clubs[x.nom] = { comp: x.comp, joueurs: x.joueurs };
+  base = publique || E.connus() ? { comps: publique?.comps, clubs } : null;
+  indicatifs = new Map(Object.entries(clubs).map(([k, v]) => [S.slug(k), v]));
+}
+addEventListener('kavout-effectifs', composer);
 async function chargerBase(lire) {
   const reseau = lire === charger;
-  if (base && (parReseau || !reseau)) return base;           // une seule relecture par le réseau à chaque ouverture
+  await E.ouvrir();
+  if (publique && (parReseau || !reseau)) return publique;   // une seule relecture par le réseau à chaque ouverture
   return enLecture ||= (async () => {
-    try { const d = await lire('data/joueurs.json'); if (d?.clubs) { base = d; parReseau ||= reseau; indicatifs = new Map(Object.entries(d.clubs).map(([k, v]) => [S.slug(k), v])); } } catch (_) { /* facultatif */ }
-    enLecture = null; return base;
+    try { const d = await lire('data/joueurs.json'); if (d?.clubs) { publique = d; parReseau ||= reseau; composer(); } } catch (_) { /* facultatif */ }
+    enLecture = null; return publique;
   })();
 }
 /** Pour l'écran de recherche : depuis l'appareil d'abord, sinon par le réseau. */
-export const baseJoueurs = async () => base || await chargerBase(garde) || await chargerBase(charger);
+export const baseJoueurs = async () => { publique || await chargerBase(garde) || await chargerBase(charger); return base; };
 export const indicatif = club => indicatifs?.get(S.slug(club)) || null;
+/** L'id « as-… » d'un joueur du référentiel : exactement ce nom dans ce club, et un seul. */
+export function idBase(nom, club) { const l = (indicatif(club)?.joueurs || []).filter(j => j.id && S.slug(j.nom) === S.slug(nom)); return l.length === 1 ? l[0].id : ''; }
 const ajout = (j, club, c) => ({ ...j, club, comp: c.comp, logo: c.logo, wph: j.ph });
 export const BASE = () => base;
 /** Logo d'un championnat, s'il est connu. */
@@ -105,10 +122,11 @@ export async function scoresDirects(ms) {
   return n;
 }
 const VIDE = { systeme: '', coach: '', joueurs: [] };
+const propre = q => ({ ...q, joueurs: q.joueurs.map(j => { const id = E.canon(j.id); return id === j.id ? j : { ...j, id }; }) });
 export function feuille(id) {
   const o = feuilles.get(id), c = S.lire('feuille', id) || {};
   const partie = k => (c[k] && !(c[k].joueurs?.length === 0 && o?.[k]?.joueurs?.length) ? c[k] : o?.[k]) || VIDE;   // un dispositif choisi d'avance ne cache pas la feuille reçue
-  return { dom: partie('dom'), ext: partie('ext'), evts: c.evts || o?.evts || [], arbitre: o?.arbitre, source: o?.source, maj: o?.maj, probable: !!o?.probable,
+  return { dom: propre(partie('dom')), ext: propre(partie('ext')), evts: c.evts || o?.evts || [], arbitre: o?.arbitre, source: o?.source, maj: o?.maj, probable: !!o?.probable,
     corr: { dom: partie('dom') === c.dom ? c.dom : null, ext: partie('ext') === c.ext ? c.ext : null, evts: c.evts }, off: { dom: !!o?.dom, ext: !!o?.ext, evts: !!o?.evts?.length } , officielle: o };
 }
 /** Joueurs déjà vus sous le maillot d'un club : feuilles reçues ou saisies sur cet appareil, et fiches des recruteurs. */
@@ -123,7 +141,7 @@ export function effectif(club) {
     }
   }
   for (const j of S.tous('joueur')) if (S.slug(j.club) === cle && !vus.has(j.id)) vus.set(j.id, { id: j.id, nom: j.nom, poste: j.poste || '', num: null, fois: 0, date: '' });
-  for (const j of indicatif(club)?.joueurs || []) if (![...vus.values()].some(x => memeNom(x.nom, j.nom))) { const id = 'm-' + S.slug(j.nom) + '-' + cle; vus.set(id, { id, nom: j.nom, poste: j.poste, num: j.num, fois: 0, date: '', indicatif: true }); }
+  for (const j of indicatif(club)?.joueurs || []) if (!vus.has(j.id) && ![...vus.values()].some(x => !(j.id && x.id?.startsWith('as-')) && memeNom(x.nom, j.nom))) { const id = j.id || 'm-' + S.slug(j.nom) + '-' + cle; vus.set(id, { id, nom: j.nom, poste: j.poste, num: j.num, fois: 0, date: '', indicatif: !j.id }); }
   return [...vus.values()].sort((a, b) => (a.num || 100) - (b.num || 100) || a.nom.localeCompare(b.nom));
 }
 /** Place les titulaires sur le terrain : profondeur 0 (but) → 1, largeur 0 → 1. */

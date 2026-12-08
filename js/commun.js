@@ -1,17 +1,17 @@
 // Référentiels du club et petits outils d'affichage.
-export const AVIS = [
-  { id: 'recruter', nom: 'À recruter', aide: 'Cible prioritaire : à présenter à la cellule', c: 'var(--a1)' },
-  { id: 'suivre', nom: 'À suivre', aide: 'Profil intéressant : à revoir régulièrement', c: 'var(--a2)' },
-  { id: 'revoir', nom: 'À revoir', aide: 'Pas assez d\'éléments pour trancher', c: 'var(--a3)' },
-  { id: 'moyen', nom: 'Moyen', aide: 'Dans la moyenne, sans plus-value immédiate', c: 'var(--a4)' },
-  { id: 'sanssuite', nom: 'Sans suite', aide: 'Ne correspond pas à nos besoins', c: 'var(--a5)' },
-];
-export const avis = id => AVIS.find(a => a.id === id);
-export const QUALITES = [
-  { id: 'excellent', nom: 'Excellent', n: 5 }, { id: 'tresbon', nom: 'Très bon', n: 4 }, { id: 'bon', nom: 'Bon', n: 3 },
-  { id: 'moyen', nom: 'Moyen', n: 2 }, { id: 'faible', nom: 'Faible', n: 1 },
-];
-export const qualite = id => QUALITES.find(q => q.id === id);
+// Notes communes avec app_scout : niveau actuel et potentiel, toutes deux facultatives.
+export const NOTES = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-'];
+export const COULEURS = { A: 'var(--a1)', B: 'var(--a3)', C: 'var(--a2)', D: 'var(--a5)' };
+export const rangNote = n => NOTES.includes(n) ? NOTES.indexOf(n) : 99;
+export const ETIQUETTES = ['à suivre', 'bien', 'blessures', 'polyvalent', 'prioritaire'];
+export const OBSERVATION = { identified: 'Identifié', to_observe: 'À observer', seen: 'Vu', to_review: 'À revoir', complete: 'Connaissance complète' };
+export const INTERET = { none: 'Aucun', validated: 'Intérêt validé', in_contact: 'En contact', confirmed: 'Validé', rejected: 'Rejeté' };
+// Anciennes échelles et anciens statuts de liste : plus saisis, toujours lus.
+const AVIS = { recruter: ['À recruter', 'var(--a1)'], suivre: ['À suivre', 'var(--a2)'], revoir: ['À revoir', 'var(--a3)'], moyen: ['Moyen', 'var(--a4)'], sanssuite: ['Sans suite', 'var(--a5)'] };
+const QUALITES = { excellent: 'Excellent', tresbon: 'Très bon', bon: 'Bon', moyen: 'Moyen', faible: 'Faible' };
+const STATUTS = { 'Identifié': ['observation', 'identified'], 'En observation': ['observation', 'to_observe'], 'Validé par la cellule': ['interet', 'confirmed'], 'Contact pris': ['interet', 'in_contact'], 'Écarté': ['interet', 'rejected'] };
+export const ancienStatut = (statut, quoi) => STATUTS[statut]?.[0] === quoi ? STATUTS[statut][1] : '';
+export const ancienAvis = x => [AVIS[x?.avis]?.[0], QUALITES[x?.qualite]].filter(Boolean).join(' · ');
 export const CRITERES = {
   Technique: ['Première touche', 'Passe courte', 'Jeu long', 'Conduite', 'Dribble', 'Finition', 'Centre', 'Jeu de tête', 'Coups de pied arrêtés'],
   Tactique: ['Placement', 'Lecture du jeu', "Prise d'information", 'Appels', 'Pressing', 'Repli défensif'],
@@ -20,7 +20,6 @@ export const CRITERES = {
 };
 export const POSTES = { GB: 'Gardien', DC: 'Défenseur central', DD: 'Latéral droit', DG: 'Latéral gauche', PD: 'Piston droit', PG: 'Piston gauche',
   MDF: 'Milieu défensif', MC: 'Milieu relayeur', MO: 'Milieu offensif', AD: 'Ailier droit', AG: 'Ailier gauche', ATT: 'Attaquant', DEF: 'Défenseur', MIL: 'Milieu' };
-export const STATUTS = ['Identifié', 'En observation', 'Validé par la cellule', 'Contact pris', 'Écarté'];
 export const SYSTEMES = ['4-3-3', '4-2-3-1', '4-4-2', '4-1-4-1', '4-3-1-2', '3-4-3', '3-5-2', '3-4-2-1', '5-3-2', '5-4-1'];
 export const EVTS = { but: 'But', pen: 'But sur penalty', csc: 'But contre son camp', jaune: 'Carton jaune', rouge: 'Carton rouge', chg: 'Changement' };
 
@@ -36,10 +35,14 @@ export function ilya(d) {
   const m = Math.round((Date.now() - new Date(d)) / 6e4);
   return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`;
 }
-export const HERMINE = '<path d="M12 1.2a1.7 1.7 0 110 3.4 1.7 1.7 0 010-3.4zM8 4.1a1.7 1.7 0 110 3.4 1.7 1.7 0 010-3.4zm8 0a1.7 1.7 0 110 3.4 1.7 1.7 0 010-3.4zM12 6.5c1 4.500 3.600 7.800 5.800 13.300-2.200-1-3.700-.6-4.500 1L12 23.500l-1.300-2.700c-.8-1.600-2.300-2-4.500-1C8.400 14.300 11 11 12 6.500z"/>';
-export const hermines = n => `<span class="hermines" role="img" aria-label="${n} sur 5">${[1, 2, 3, 4, 5].map(i => `<svg viewBox="0 0 24 24" class="${i <= n ? 'on' : ''}">${HERMINE}</svg>`).join('')}</span>`;
 export const triskell = (c = '') => `<svg class="tri ${c}" viewBox="0 0 641 600" aria-hidden="true"><g transform="matrix(.103 0 0 -.103 7 703.5)"><path fill="currentColor" d="${window.TRI_D || ''}"/></g></svg>`;
-export const pastille = (id, vide = '') => { const a = avis(id); return a ? `<span class="pastille" style="--c:${a.c}">${a.nom}</span>` : vide; };
+const notee = n => NOTES.includes(n) ? n : '';
+/** Couleur d'un avis : celle de sa note, sinon celle de l'ancien avis. */
+export const couleur = x => COULEURS[(notee(x?.niveau) || notee(x?.potentiel))[0]] || AVIS[x?.avis]?.[1] || 'transparent';
+export function pastille(x, vide = '') {
+  const t = [notee(x?.niveau) && `Niv. ${x.niveau}`, notee(x?.potentiel) && `Pot. ${x.potentiel}`].filter(Boolean).join(' · ') || ancienAvis(x);
+  return t ? `<span class="pastille" style="--c:${couleur(x) === 'transparent' ? 'var(--a4)' : couleur(x)}">${t}</span>` : vide;
+}
 const petitLogo = u => /^https:\/\/r2\.thesportsdb\.com\//.test(u) ? u + '/tiny' : u;
 export const logo = (eq, t = '') => `<span class="logo ${t}">${urlSure(eq?.logo) ? `<img src="${e(petitLogo(urlSure(eq.logo)))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<b>${e((eq?.nom || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 3).toUpperCase())}</b></span>`;
 export const options = (obj, sel, vide) => (vide !== undefined ? `<option value="">${vide}</option>` : '') + (Array.isArray(obj) ? obj.map(v => [v, v]) : Object.entries(obj)).map(([k, v]) => `<option value="${e(k)}" ${k === sel ? 'selected' : ''}>${e(v)}</option>`).join('');
@@ -48,11 +51,14 @@ export function telecharger(nom, contenu, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+/** Photos des effectifs d'app_scout (id → adresse), remplies par effectifs.js. */
+export const PHOTOS = new Map();
 const DATA_IMG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-/** Photo ajoutée par le recruteur, sinon Wikimedia Commons, API-Football ou BSD, sinon les initiales. */
+/** Photo ajoutée par le recruteur, sinon celle des effectifs, Wikimedia Commons, API-Football ou BSD, sinon les initiales. */
 export function urlPhoto(j) {
   if (j?.photo && DATA_IMG.test(j.photo)) return j.photo;
   if (localStorage.getItem('kavout.eco')) return '';
+  if (PHOTOS.has(j?.id)) return PHOTOS.get(j.id);
   if (/^[^/\\?#<>]+\.(jpe?g|png|webp)$/i.test(j?.wph || '')) return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(j.wph)}?width=160`;
   const m = /^(af|bsd)-(\d+)$/.exec(j?.id || '');
   return !m ? '' : m[1] === 'af' ? `https://media.api-sports.io/football/players/${m[2]}.png` : `https://sports.bzzoiro.com/img/player/${m[2]}/`;
