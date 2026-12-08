@@ -81,6 +81,8 @@ begin
   x := public.pousser((select jsonb_agg(jsonb_build_object('type', v, 'data', jsonb_build_object('id', 'essai-synchro-' || v, 'maj', t, 'par', 'essai-synchro'))) from unnest(array['obs', 'eval', 'liste', 'match', 'feuille', 'suivi']) v));
   if jsonb_array_length(x->'refus') <> 6 then raise exception 'ECHEC 33 : la synchro ecrit autre chose qu''une fiche joueur'; end if;
   begin update public.membres set role = 'admin' where uid = y; raise exception 'ECHEC 34 : la synchro change son role'; exception when insufficient_privilege then null; end;
+  x := public.pousser((select jsonb_agg(jsonb_build_object('type', 'joueur', 'data', jsonb_build_object('id', v, 'maj', t, 'nom', 'Intrus'))) from unnest(array['m-essai-synchro', 'bsd-999999999']) v));
+  if jsonb_array_length(x->'refus') <> 2 then raise exception 'ECHEC 43 : la synchro ecrit une fiche hors referentiel'; end if;
 
   perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
   select count(*) into n from public.effectifs where id = e1; if n <> 1 then raise exception 'ECHEC 35 : un recruteur ne voit pas les effectifs'; end if;
@@ -110,4 +112,4 @@ begin
   perform set_config('role', 'postgres', true);
 end $$;
 rollback;
-select 'Protection verifiee : 42 controles reussis' as resultat;
+select 'Protection verifiee : 43 controles reussis' as resultat;

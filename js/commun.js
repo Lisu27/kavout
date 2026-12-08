@@ -4,7 +4,7 @@ export const NOTES = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', '
 export const COULEURS = { A: 'var(--a1)', B: 'var(--a3)', C: 'var(--a2)', D: 'var(--a5)' };
 export const rangNote = n => NOTES.includes(n) ? NOTES.indexOf(n) : 99;
 export const ETIQUETTES = ['à suivre', 'bien', 'blessures', 'polyvalent', 'prioritaire'];
-export const OBSERVATION = { identified: 'Identifié', to_observe: 'À observer', seen: 'Vu', to_review: 'À revoir', complete: 'Connaissance complète' };
+export const OBSERVATION = { none: 'Aucun statut', identified: 'Identifié', to_observe: 'À observer', seen: 'Vu', to_review: 'À revoir', complete: 'Connaissance complète' };
 export const INTERET = { none: 'Aucun', validated: 'Intérêt validé', in_contact: 'En contact', confirmed: 'Validé', rejected: 'Rejeté' };
 // Anciennes échelles et anciens statuts de liste : plus saisis, toujours lus.
 const AVIS = { recruter: ['À recruter', 'var(--a1)'], suivre: ['À suivre', 'var(--a2)'], revoir: ['À revoir', 'var(--a3)'], moyen: ['Moyen', 'var(--a4)'], sanssuite: ['Sans suite', 'var(--a5)'] };

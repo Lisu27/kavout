@@ -123,7 +123,7 @@ begin
     end if;
     v_ok := true;
     if v_role = 'synchro' then
-      v_ok := v_type = 'joueur' and not v_suppr;   -- les fiches seulement, jamais d'effacement
+      v_ok := v_type = 'joueur' and v_rid like 'as-%' and not v_suppr;   -- les fiches du référentiel seulement, jamais d'effacement
     elsif v_role <> 'admin' then
       if v_type in ('obs', 'eval', 'suivi') then
         if v_suppr then

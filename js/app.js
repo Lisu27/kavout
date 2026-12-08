@@ -31,7 +31,7 @@ function courant(j) {
   const l = [...evalsDe(j), ...S.tous('obs').filter(o => o.joueur === j)].sort(recent), de = k => l.find(x => x[k])?.[k] || '';
   return { niveau: de('niveau'), potentiel: de('potentiel'), avis: de('avis'), qualite: de('qualite') };
 }
-const observationDe = j => j.observation || S.tous('liste').sort(recent).flatMap(l => l.items || []).filter(i => i.joueur === j.id).map(i => ancienStatut(i.statut, 'observation')).find(Boolean) || 'identified';
+const observationDe = j => j.observation || S.tous('liste').sort(recent).flatMap(l => l.items || []).filter(i => i.joueur === j.id).map(i => ancienStatut(i.statut, 'observation')).find(Boolean) || 'none';
 const interetDe = j => j.interet || 'none';
 const etiquettes = x => (x.etiquettes || []).map(t => `<span class="pastille note">${e(t)}</span>`).join(' ');
 const choixNotes = (action, champ, val, nom) => `<h3>${nom}</h3><div class="choix n" role="group" aria-label="${nom}">${NOTES.map(n => `<button data-a="${action}" data-v="${champ}|${n}" aria-pressed="${val === n}" style="--c:${COULEURS[n[0]]}">${n}</button>`).join('')}</div>`;
