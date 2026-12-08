@@ -4,7 +4,7 @@
 // Photos des joueurs et logos : gardés après le premier affichage (1 500 au plus).
 const V = 'kavout-appli-dev';            // « dev » est remplacé à la mise en ligne par l'empreinte des fichiers
 const DONNEES = 'kavout-donnees', IMAGES = 'kavout-images', MAX_IMAGES = 1500;
-const BASE = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/store.js', 'js/commun.js', 'js/donnees.js', 'js/lecteur.js', 'js/source.js', 'js/compte.js', 'js/config.js', 'js/triskell.js', 'assets/eag.png',
+const BASE = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/store.js', 'js/commun.js', 'js/donnees.js', 'js/lecteur.js', 'js/source.js', 'js/compte.js', 'js/effectifs.js', 'js/config.js', 'js/triskell.js', 'assets/eag.png',
   'icons/icon-192.png', 'icons/apple-touch-icon.png', 'fonts/Barlow-400.woff2', 'fonts/Barlow-500.woff2', 'fonts/Barlow-600.woff2', 'fonts/Barlow-700.woff2', 'fonts/BarlowCondensed-500.woff2',
   'fonts/BarlowCondensed-600.woff2', 'fonts/BarlowCondensed-700.woff2', 'fonts/BigShouldersDisplay-800.woff2', 'fonts/BigShouldersDisplay-900.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(BASE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));

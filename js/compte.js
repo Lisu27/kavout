@@ -2,6 +2,7 @@
 // Hors ligne : tout se lit et s'écrit sur l'appareil, puis part au serveur dès que le réseau revient.
 import { CONFIG } from './config.js';
 import * as S from './store.js';
+import * as E from './effectifs.js';
 const SESS = 'kavout.session', SYNC = 'kavout.sync', URLS = CONFIG.url.trim().replace(/\/+$/, ''), CLE = CONFIG.cle.trim();
 const JOURS_SANS_CONTACT = 30;
 let ses = lire(SESS), sync = lire(SYNC) || { seq: 0, vus: {} }, enCours = null, minuterie = null, ecouteurs = [], erreurs = 0;
@@ -85,7 +86,8 @@ export async function changerPasse(nouveau) {
     ses.membre.doit_changer = false; garderSes(); return '';
   } catch (_) { return 'Pas de réseau : réessaie plus tard.'; }
 }
-async function oublierFeuilles() { try { const c = await caches.open('kavout-donnees'); for (const k of await c.keys()) if (k.url.includes('/data/bsd/')) await c.delete(k); } catch (_) { /* ignoré */ } }
+/** Données privées gardées sur l'appareil : feuilles BSD et effectifs. */
+async function oublierFeuilles() { E.oublier(); try { const c = await caches.open('kavout-donnees'); for (const k of await c.keys()) if (/\/data\/(bsd|prive)\//.test(k.url)) await c.delete(k); } catch (_) { /* ignoré */ } }
 /** Efface tout de l'appareil. */
 export async function deconnexion() {
   const s = ses; ses = null; sync = { seq: 0, vus: {} }; etat.dernier = 0; clearTimeout(minuterie); S.effacerAppareil(); await oublierFeuilles();
@@ -121,6 +123,9 @@ async function tour() {
       recus += S.fusionner(d, true); if (l.length < 500) break;
     } };
     await recevoir();
+    try { await E.recevoir(async c => { const r = await avecJeton(c); if (!r.ok) throw new Error('serveur ' + r.status); return json(r); }); }
+    catch (err) { if (err.code === 401) throw err; /* table pas encore en place, ou réseau coupé : la copie de l'appareil reste */ }
+    if (m.role === 'admin' || m.role === 'recruteur') recus += E.reunir(m.role === 'admin', m.id);
     const sale = []; for (const [t, r] of S.chaque()) if (!local(t, r) && sync.vus[k(t, r.id)] !== r.maj && envoyable(r)) sale.push([t, r]);
     sale.sort((a, b) => !!a[1].suppr - !!b[1].suppr);   // les nouvelles places avant les effacements
     let refuses = 0;

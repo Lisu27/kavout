@@ -1,13 +1,15 @@
 import * as S from './store.js';
-import { D, chargerTout, depuisAppareil, preparer, comp, match, matchs, officielle, feuille, placer, memeNom, lireCompo, effectif, indicatif, scoresDirects, baseJoueurs, chercherBase, dansBase, BASE, logoComp, sombreComp } from './donnees.js';
+import { D, chargerTout, depuisAppareil, preparer, comp, match, matchs, officielle, feuille, placer, memeNom, lireCompo, effectif, indicatif, idBase, scoresDirects, baseJoueurs, chercherBase, dansBase, BASE, logoComp, sombreComp } from './donnees.js';
 import * as B from './source.js';
 import * as K from './compte.js';
 import { lireFeuille, reconnaitre } from './lecteur.js';
-import { AVIS, avis, QUALITES, qualite, CRITERES, POSTES, STATUTS, SYSTEMES, EVTS, e, jour, court, heure, cleJour, ilya, hermines, triskell, pastille, logo, options, telecharger, photo, urlPhoto, reduirePhoto, initiales } from './commun.js';
+import * as E from './effectifs.js';
+import { NOTES, COULEURS, rangNote, ETIQUETTES, OBSERVATION, INTERET, ancienStatut, ancienAvis, couleur, CRITERES, POSTES, SYSTEMES, EVTS, e, jour, court, heure, cleJour, ilya, triskell, pastille, logo, options, telecharger, photo, urlPhoto, reduirePhoto, initiales } from './commun.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'), panneau = $('#panneau');
-const etat = { comp: 'l2', jour: null, q: '', mode: 'observer', cote: 'dom', pan: null, j: { q: '', avis: '', poste: '', qualite: '' }, edition: null, attente: false };
+const sansFiltre = () => ({ q: '', niveau: '', potentiel: '', observation: '', interet: '', poste: '' });
+const etat = { comp: 'l2', jour: null, q: '', mode: 'observer', cote: 'dom', pan: null, j: sansFiltre(), edition: null, attente: false };
 const NAV = [['accueil', 'Accueil'], ['matchs', 'Matchs'], ['joueurs', 'Joueurs'], ['listes', 'Listes'], ['reglages', 'Réglages']];
 const route = () => { const [p, ...r] = location.hash.slice(2).split('/'); return { p: p || 'accueil', id: r.map(decodeURIComponent).join('/') }; };
 const lien = (p, id) => `#/${p}${id ? '/' + encodeURIComponent(id) : ''}`;
@@ -24,8 +26,20 @@ const obsId = (m, j) => [m, j, moiId()].join('|');
 const monObs = (m, j) => S.lire('obs', obsId(m, j));
 const obsDe = j => S.tous('obs').filter(o => o.joueur === j).sort((a, b) => (match(b.match)?.date || '').localeCompare(match(a.match)?.date || ''));
 const evalsDe = j => S.tous('eval').filter(v => v.joueur === j).sort(recent);
-const avisCourant = j => { const v = [...evalsDe(j), ...S.tous('obs').filter(o => o.joueur === j)].filter(x => x.avis).sort(recent)[0]; return v?.avis || ''; };
-const qualiteCourante = j => evalsDe(j).find(v => v.qualite)?.qualite || '';
+/** Dernières notes données par la cellule, bilans et matchs confondus. */
+function courant(j) {
+  const l = [...evalsDe(j), ...S.tous('obs').filter(o => o.joueur === j)].sort(recent), de = k => l.find(x => x[k])?.[k] || '';
+  return { niveau: de('niveau'), potentiel: de('potentiel'), avis: de('avis'), qualite: de('qualite') };
+}
+const observationDe = j => j.observation || S.tous('liste').sort(recent).flatMap(l => l.items || []).filter(i => i.joueur === j.id).map(i => ancienStatut(i.statut, 'observation')).find(Boolean) || 'none';
+const interetDe = j => j.interet || 'none';
+const etiquettes = x => (x.etiquettes || []).map(t => `<span class="pastille note">${e(t)}</span>`).join(' ');
+const choixNotes = (action, champ, val, nom) => `<h3>${nom}</h3><div class="choix n" role="group" aria-label="${nom}">${NOTES.map(n => `<button data-a="${action}" data-v="${champ}|${n}" aria-pressed="${val === n}" style="--c:${COULEURS[n[0]]}">${n}</button>`).join('')}</div>`;
+/** Notes puis étiquettes d'une observation (« obs ») ou d'une évaluation (« ev »). */
+const saisieNotes = (qui, x) => `${ancienAvis(x) && !x.niveau && !x.potentiel ? `<p class="aide">Ancien avis : ${ancienAvis(x)}</p>` : ''}${choixNotes(qui + 'Note', 'niveau', x.niveau, 'Niveau actuel')}${choixNotes(qui + 'Note', 'potentiel', x.potentiel, 'Potentiel')}`;
+const saisieEtiquettes = (qui, x) => `<h3>Étiquettes</h3><div class="grille">${ETIQUETTES.map(t => `<button data-a="${qui}Etiq" data-v="${e(t)}" class="${x.etiquettes?.includes(t) ? 'e' : ''}" aria-pressed="${!!x.etiquettes?.includes(t)}">${e(t)}</button>`).join('')}</div>`;
+const noter = (x, v) => { const [champ, n] = v.split('|'); return { [champ]: x?.[champ] === n ? '' : n }; };
+const basculer = (l = [], t) => l.includes(t) ? l.filter(x => x !== t) : [...l, t];
 /** Ce que la base de joueurs sait en plus (naissance, nationalité, taille, pied). */
 const enPlus = (nom, club) => { const b = nom && club && dansBase(nom, club); return b ? { naissance: b.ne && String(b.ne), nationalite: b.nat, taille: b.taille && String(b.taille), pied: b.pied, wph: b.wph } : {}; };
 function noterJoueur(id, infos) { infos = { ...enPlus(infos.nom, infos.club), ...infos }; const j = S.lire('joueur', id); const v = Object.fromEntries(Object.entries(infos).filter(([k, x]) => x && !j?.[k])); if (!j || Object.keys(v).length) S.poser('joueur', id, v); }
@@ -79,7 +93,7 @@ function pageAccueil() {
   const prochain = eag.find(m => m.st !== 'fini' && m.date && new Date(m.date) > Date.now() - 108e5);
   const mesSuivis = S.tous('suivi').filter(s => s.prevu && s.par === moiId()).map(s => match(s.id.split('|')[0])).filter(m => m && cleJour(m.date) >= auj).sort(parDate);
   const toutes = S.tous('obs').sort(recent), obs = toutes.slice(0, 5), joueurs = S.tous('joueur');
-  const compte = AVIS.map(a => [a, joueurs.filter(j => avisCourant(j.id) === a.id).length]), n = id => compte.find(x => x[0].id === id)[1];
+  const niveaux = joueurs.map(j => courant(j.id).niveau[0]), compte = Object.keys(COULEURS).map(l => [l, niveaux.filter(x => x === l).length]), n = l => compte.find(x => x[0] === l)[1];
   const max = Math.max(1, ...compte.map(x => x[1])), mois = toutes.filter(o => o.maj > Date.now() - 2592e6).length;
   // une petite journée (un ou deux matchs) laisse la place au jour suivant
   const jours = []; for (const m of avenir) { const k = cleJour(m.date); if (!jours.includes(k)) { if (jours.length && avenir.filter(x => jours.includes(cleJour(x.date))).length > 3) break; if (jours.length > 2) break; jours.push(k); } }
@@ -88,20 +102,20 @@ function pageAccueil() {
   return `${astuce()}<header class="tete"><div><h1>Degemer mat, ${e(S.moi().nom.split(' ')[0])}</h1><p class="sur">${jour(new Date())}</p></div><div class="actions"><a class="b" href="#/matchs">Ouvrir un match</a><button class="b rouge" data-a="nouveauJoueur">Nouvelle fiche joueur</button></div></header>
   <div class="une">
     ${prochain ? `<a class="prochain" href="${lien('match', prochain.id)}"><span class="pr-t">Prochain match d'En Avant</span><span class="pr-a"><span>${logo(prochain.dom, 'g')}<b>${e(prochain.dom.nom)}</b></span><i>${heure(prochain.date) || '–'}</i><span>${logo(prochain.ext, 'g')}<b>${e(prochain.ext.nom)}</b></span></span><span class="pr-d">${jour(prochain.date)} · ${e(comp(prochain.comp).nom)}${prochain.j ? `, journée ${prochain.j}` : ''}</span></a>` : ''}
-    <div class="kpis">${kpi(joueurs.length, joueurs.length > 1 ? 'joueurs suivis' : 'joueur suivi', 'data-a="filtreAvis" data-v=""', '#/joueurs')}${kpi(n('recruter'), 'à recruter', 'data-a="filtreAvis" data-v="recruter"', '#/joueurs')}${kpi(mois, 'observations en 30 jours', '', '#/matchs')}${kpi(mesSuivis.length, mesSuivis.length > 1 ? 'déplacements prévus' : 'déplacement prévu', '', '#/matchs')}</div>
+    <div class="kpis">${kpi(joueurs.length, joueurs.length > 1 ? 'joueurs suivis' : 'joueur suivi', 'data-a="filtreNiveau" data-v=""', '#/joueurs')}${kpi(n('A'), 'de niveau A', 'data-a="filtreNiveau" data-v="A"', '#/joueurs')}${kpi(mois, 'observations en 30 jours', '', '#/matchs')}${kpi(mesSuivis.length, mesSuivis.length > 1 ? 'déplacements prévus' : 'déplacement prévu', '', '#/matchs')}</div>
   </div>
   <div class="deux"><div>
     ${mesSuivis.length ? `<section><h2>Mes prochains déplacements</h2><div class="carte">${mesSuivis.slice(0, 6).map(m => `<p class="date-mini">${jour(m.date)} · ${e(comp(m.comp).nom)}</p>${ligneMatch(m)}`).join('')}</div></section>` : ''}
     ${jours.map(bloc).join('') || `<section><h2>Prochains matchs</h2>${vide(D.erreur ? 'Les calendriers ne sont pas encore disponibles. Ton carnet, lui, fonctionne.' : 'Aucun match à venir.')}</section>`}
   </div><aside>
-    <section><h2>Avis de la cellule</h2><div class="carte barres">${compte.map(([a, n]) => `<a href="#/joueurs" data-a="filtreAvis" data-v="${a.id}"><span>${a.nom}</span><i><u style="width:${n / max * 100}%;background:${a.c}"></u></i><b>${n}</b></a>`).join('')}</div></section>
+    <section><h2>Niveaux vus par la cellule</h2><div class="carte barres">${compte.map(([l, n]) => `<a href="#/joueurs" data-a="filtreNiveau" data-v="${l}"><span>Niveau ${l}</span><i><u style="width:${n / max * 100}%;background:${COULEURS[l]}"></u></i><b>${n}</b></a>`).join('')}</div></section>
     <section><h2>Dernières observations</h2>${obs.length ? `<div class="carte">${obs.map(o => ligneObs(o, true)).join('')}</div>` : vide("Aucune observation pour l'instant. Ouvre un match et appuie sur un joueur.")}</section>
   </aside></div>`;
 }
 function ligneObs(o, avecNom) {
   const j = S.lire('joueur', o.joueur), m = match(o.match);
   const pos = Object.entries(o.tags || {}).filter(x => x[1] > 0).map(x => x[0]), neg = Object.entries(o.tags || {}).filter(x => x[1] < 0).map(x => x[0]);
-  return `<article class="lo">${avecNom ? `<a class="lo-nom" href="${lien('joueur', o.joueur)}">${e(j?.nom || 'Joueur')}</a>` : ''}${pastille(o.avis)}
+  return `<article class="lo">${avecNom ? `<a class="lo-nom" href="${lien('joueur', o.joueur)}">${e(j?.nom || 'Joueur')}</a>` : ''}${pastille(o)} ${etiquettes(o)}
     <p class="lo-m">${m ? `<a href="${lien('match', m.id)}">${e(m.dom.nom)} – ${e(m.ext.nom)}</a> · ${court(m.date)}` : 'Match retiré'} · ${e(o.parNom || '')}</p>
     ${pos.length ? `<p class="plus">${pos.map(e).join(', ')}</p>` : ''}${neg.length ? `<p class="moins">${neg.map(e).join(', ')}</p>` : ''}
     ${(o.notes || []).length ? `<ul class="notes">${o.notes.map(n => `<li><b>${e(n.min || '')}</b>${e(n.t)}</li>`).join('')}</ul>` : ''}${o.texte ? `<p class="texte">${e(o.texte)}</p>` : ''}</article>`;
@@ -167,7 +181,7 @@ function evtsJoueur(f, cote, nom) {
 }
 function ligneJoueur(id, f, c, j) {
   const o = monObs(id, j.id), autres = S.tous('obs').filter(x => x.match === id && x.joueur === j.id && x.par !== moiId()).length;
-  return `<button class="lj" data-a="ouvrirJoueur" data-v="${e(j.id)}" style="--c:${avis(o?.avis)?.c || 'transparent'}"><i class="num">${j.num ?? ''}</i>${photo(fichePhoto(j))}<span class="lj-nom"><b>${e(j.nom)}</b><small>${e(POSTES[j.poste] || '')}${autres ? ` · ${autres} autre${autres > 1 ? 's' : ''} avis` : ''}</small></span><span class="evs">${evtsJoueur(f, c, j.nom)}</span>${o ? pastille(o.avis, '<span class="pastille note">Note</span>') : ''}</button>`;
+  return `<button class="lj" data-a="ouvrirJoueur" data-v="${e(j.id)}" style="--c:${couleur(o)}"><i class="num">${j.num ?? ''}</i>${photo(fichePhoto(j))}<span class="lj-nom"><b>${e(j.nom)}</b><small>${e(POSTES[j.poste] || '')}${autres ? ` · ${autres} autre${autres > 1 ? 's' : ''} avis` : ''}</small></span><span class="evs">${evtsJoueur(f, c, j.nom)}</span>${o ? pastille(o, '<span class="pastille note">Note</span>') : ''}</button>`;
 }
 function vueObserver(id, m, f) {
   const bloc = c => { const q = f[c], t = q.joueurs.filter(j => j.tit), r = q.joueurs.filter(j => !j.tit);
@@ -226,7 +240,7 @@ function validerLecture() {
 const datalist = () => `<datalist id="connus">${S.tous('joueur').slice(0, 400).map(j => `<option value="${e(j.nom)}">${e(j.club || '')}</option>`).join('')}</datalist>`;
 function vueTerrain(id, m, f) {
   const pts = c => { const p = placer(f[c]); return f[c].joueurs.filter(j => p.has(j.id)).map(j => { const [d, l] = p.get(j.id), o = monObs(id, j.id);
-    return `<button class="pion ${c}" style="--d:${(c === 'dom' ? 6 + d * 38 : 93 - d * 38).toFixed(1)}%;--l:${(c === 'dom' ? l * 100 : 100 - l * 100).toFixed(1)}%;--c:${avis(o?.avis)?.c || 'transparent'}" data-a="ouvrirJoueur" data-v="${e(j.id)}"><i class="${urlPhoto(fichePhoto(j)) ? 'avec' : ''}">${urlPhoto(fichePhoto(j)) ? `${photo(fichePhoto(j))}<em>${j.num ?? ''}</em>` : j.num ?? ''}</i><span>${e(nomCourt(j.nom))}</span></button>`; }).join(''); };
+    return `<button class="pion ${c}" style="--d:${(c === 'dom' ? 6 + d * 38 : 93 - d * 38).toFixed(1)}%;--l:${(c === 'dom' ? l * 100 : 100 - l * 100).toFixed(1)}%;--c:${couleur(o)}" data-a="ouvrirJoueur" data-v="${e(j.id)}"><i class="${urlPhoto(fichePhoto(j)) ? 'avec' : ''}">${urlPhoto(fichePhoto(j)) ? `${photo(fichePhoto(j))}<em>${j.num ?? ''}</em>` : j.num ?? ''}</i><span>${e(nomCourt(j.nom))}</span></button>`; }).join(''); };
   return f.dom.joueurs.length || f.ext.joueurs.length ? `<div class="terrain"><div class="craie"></div>${pts('dom')}${pts('ext')}</div>` : vide('Le terrain s\'affiche dès que la composition est connue.');
 }
 const formes = new Map();
@@ -253,7 +267,7 @@ function phares(id, m, f) {
     ajoute(de(q.top[0]), j => `${v(j.note)} de note moyenne`);
     for (const t of ['Buteur', 'Passeur', 'Créateur', 'Dribbleur']) { const x = mn(t); if (x) ajoute(de(x.id), () => x.valeur); }
     for (const x of q.top.slice(1)) ajoute(de(x), j => `${v(j.note)} de note moyenne`);
-    const sur = j => f[c].joueurs.find(x => x.id === j.id || memeNom(x.nom, j.nom));
+    const sur = j => f[c].joueurs.find(x => x.id === E.canon(j.id) || memeNom(x.nom, j.nom));
     const etiq = j => { const x = sur(j); return !f[c].joueurs.length ? '' : x ? (x.tit ? (f.probable ? 'titulaire probable' : 'titulaire') : 'remplaçant') : 'absent de la feuille'; };
     return `<div><h3>${logo(m[c])}${e(m[c].nom)}</h3><div class="carte serre">${choix.map(({ j, pourquoi }) => { const x = sur(j); return `<button class="lj forme" ${x ? `data-a="ouvrirJoueur" data-v="${e(x.id)}"` : `data-a="formeFiche" data-v="${c}|${e(j.id)}"`}><i class="num">${x?.num ?? j.num ?? ''}</i><span class="lj-nom"><b>${e(j.nom)}</b><small>${e([POSTES[j.poste], pourquoi(j), j.buts && !/but/.test(pourquoi(j)) ? `${j.buts} but${s(j.buts)}` : '', etiq(j)].filter(Boolean).join(' · '))}</small></span></button>`; }).join('')}</div></div>`;
   };
@@ -266,7 +280,7 @@ function vueForme(id, m, f) {
   if (r.rien) return vide(B.pret() ? 'Statistiques indisponibles pour le moment.' : 'Ajoute ta clé BSD dans Réglages pour voir les meilleurs joueurs.');
   const v = x => x == null ? '' : x.toFixed(1).replace('.', ',');
   const bloc = c => { const q = r[c]; if (!q) return `<section class="equipe ${etat.cote === c ? 'on' : ''}"><h2>${logo(m[c])}${e(m[c].nom)}</h2>${vide('Statistiques indisponibles pour cette équipe.')}</section>`;
-    const de = x => q.joueurs.find(j => j.id === x), sur = j => f[c].joueurs.find(x => x.id === j.id || memeNom(x.nom, j.nom)), etiq = j => { const s = sur(j); return !f[c].joueurs.length ? '' : s ? (s.tit ? (f.probable ? 'Titulaire probable' : 'Titulaire') : 'Remplaçant') : 'Absent de la feuille'; };
+    const de = x => q.joueurs.find(j => j.id === x), sur = j => f[c].joueurs.find(x => x.id === E.canon(j.id) || memeNom(x.nom, j.nom)), etiq = j => { const s = sur(j); return !f[c].joueurs.length ? '' : s ? (s.tit ? (f.probable ? 'Titulaire probable' : 'Titulaire') : 'Remplaçant') : 'Absent de la feuille'; };
     const ligne = (j, gauche, droite) => { const s = sur(j); return `<button class="lj forme" ${s ? `data-a="ouvrirJoueur" data-v="${e(s.id)}"` : `data-a="formeFiche" data-v="${c}|${e(j.id)}"`}><i class="num">${s?.num ?? j.num ?? ''}</i><span class="lj-nom"><b>${e(j.nom)}</b><small>${e([gauche, etiq(j)].filter(Boolean).join(' · '))}</small></span><span class="val">${droite}</span></button>`; };
     const top = [...q.top, q.gardien].filter(Boolean).map(de);
     return `<section class="equipe ${etat.cote === c ? 'on' : ''}"><h2>${logo(m[c])}${e(m[c].nom)}</h2><p class="aide">${q.nb} dernier${q.nb > 1 ? 's' : ''} match${q.nb > 1 ? 's' : ''} de championnat, du ${court(q.depuis)} au ${court(q.jusqua)}</p>
@@ -276,7 +290,7 @@ function vueForme(id, m, f) {
 }
 const nomCourt = n => { const p = String(n).split(' '); return p.length > 1 ? p.slice(1).join(' ') : n; };
 function vueBilan(id) {
-  const o = S.tous('obs').filter(x => x.match === id).sort((a, b) => AVIS.findIndex(x => x.id === a.avis) - AVIS.findIndex(x => x.id === b.avis));
+  const o = S.tous('obs').filter(x => x.match === id).sort((a, b) => rangNote(a.niveau) - rangNote(b.niveau));
   const s = S.tous('suivi').filter(x => x.id.startsWith(id + '|') && (x.note || x.vu));
   return (s.length ? `<div class="carte champs">${s.map(x => `<p><b>${e(x.parNom)}</b>${x.vu ? ` (${e(x.vu.toLowerCase())})` : ''} ${e(x.note || '')}</p>`).join('')}</div>` : '') + (o.length ? `<div class="carte">${o.map(x => ligneObs(x, true)).join('')}</div><p><button class="b" data-a="imprimer">Imprimer le bilan</button></p>` : vide('Aucun joueur observé sur ce match.'));
 }
@@ -296,9 +310,9 @@ function edFeuille(id, m, f) {
 const poserPartie = (id, k, v) => S.poser('feuille', id, { [k]: v });
 function idJoueur(mid, c, nom) {
   const m = match(mid), off = feuille(mid).officielle;
-  for (const x of ['dom', 'ext']) { const o = off?.[x]?.joueurs.find(j => memeNom(j.nom, nom)); if (o && x === c) return o.id; }
+  for (const x of ['dom', 'ext']) { const o = off?.[x]?.joueurs.find(j => memeNom(j.nom, nom)); if (o && x === c) return E.canon(o.id); }
   const k = S.tous('joueur').find(j => S.slug(j.nom) === S.slug(nom) && (!j.club || j.club === m[c].nom));
-  return k ? k.id : 'm-' + S.slug(nom) + '-' + S.slug(m[c].nom);
+  return k ? k.id : idBase(nom, m[c].nom) || 'm-' + S.slug(nom) + '-' + S.slug(m[c].nom);
 }
 function ajouterA(mid, c, liste, remplacer) {
   const q = copie(mid, c); if (remplacer) q.joueurs = [];
@@ -317,10 +331,11 @@ function panneauJoueur(mid, jid) {
   const o = monObs(mid, jid) || {}, mn = minute(mid), autres = S.tous('obs').filter(x => x.match === mid && x.joueur === jid && x.par !== moiId());
   const garde = $('.feuillet')?.scrollTop || 0, ecrit = $('#noteMin')?.value || '';
   ouvrirPanneau(`<header class="pj avecph">${photo(fichePhoto(j), 'm')}<div><h2>${e(j.nom)}</h2><p>${[j.num && 'n° ' + j.num, j.club, POSTES[j.poste]].filter(Boolean).map(e).join(' · ')}</p></div><button class="b clair" data-a="fermer">Fermer</button></header>
-  <div class="pc"><h3>Avis</h3><div class="choix">${AVIS.map(a => `<button data-a="avis" data-v="${a.id}" aria-pressed="${o.avis === a.id}" style="--c:${a.c}" title="${a.aide}">${a.nom}</button>`).join('')}</div>
+  <div class="pc">${saisieNotes('obs', o)}
   <h3>Note à la minute${mn ? ` <em>${mn.txt}</em>` : ''}</h3><div class="saisie"><input id="noteMin" placeholder="Ce que je viens de voir" data-k="noteMin" value="${e(ecrit)}"><button class="b rouge" data-a="noteMin">Noter</button></div>
   ${(o.notes || []).length ? `<ul class="notes">${o.notes.map((n, i) => `<li><b>${e(n.min || '')}</b>${e(n.t)}<button class="lien" data-a="noteOter" data-v="${i}">Retirer</button></li>`).join('')}</ul>` : ''}
   <h3>Points forts et points faibles <em>un appui : point fort, deux : point faible, trois : rien</em></h3>${grille(o.tags || {}, 'tag')}
+  ${saisieEtiquettes('obs', o)}
   <h3>Observation</h3><textarea rows="4" data-c="obsTexte" placeholder="Synthèse du match pour ce joueur">${e(o.texte)}</textarea>
   ${autres.length ? `<h3>Avis des autres recruteurs</h3>${autres.map(x => ligneObs(x)).join('')}` : ''}
   <div class="actions bas"><button class="b" data-a="ajoutListe" data-v="${e(jid)}">Ajouter à une liste</button><button class="b" data-a="versFiche" data-v="${e(jid)}">Fiche joueur</button>${o.id ? '<button class="lien" data-a="obsSupprimer">Effacer mon observation</button>' : ''}</div></div>`);
@@ -333,14 +348,17 @@ function majObs(v) { const { mid, jid } = etat.pan; retenir(mid, jid); S.poser('
 /* ------------------------------------------------------------ JOUEURS */
 function pageJoueurs() {
   const f = etat.j, q = S.slug(f.q);
-  const l = S.tous('joueur').map(j => ({ j, a: avisCourant(j.id), q: qualiteCourante(j.id), n: S.tous('obs').filter(o => o.joueur === j.id).length }))
-    .filter(x => (!q || S.slug(x.j.nom + ' ' + (x.j.club || '')).includes(q)) && (!f.avis || x.a === f.avis) && (!f.poste || x.j.poste === f.poste) && (!f.qualite || x.q === f.qualite))
-    .sort((x, y) => (qualite(y.q)?.n || 0) - (qualite(x.q)?.n || 0) || (x.a ? AVIS.findIndex(a => a.id === x.a) : 9) - (y.a ? AVIS.findIndex(a => a.id === y.a) : 9) || x.j.nom.localeCompare(y.j.nom));
+  const l = S.tous('joueur').map(j => ({ j, c: courant(j.id), o: observationDe(j), n: S.tous('obs').filter(o => o.joueur === j.id).length }))
+    .filter(x => (!q || S.slug(x.j.nom + ' ' + (x.j.club || '')).includes(q)) && (!f.niveau || x.c.niveau[0] === f.niveau) && (!f.potentiel || x.c.potentiel[0] === f.potentiel)
+      && (!f.observation || x.o === f.observation) && (!f.interet || interetDe(x.j) === f.interet) && (!f.poste || x.j.poste === f.poste))
+    .sort((x, y) => rangNote(x.c.niveau) - rangNote(y.c.niveau) || rangNote(x.c.potentiel) - rangNote(y.c.potentiel) || x.j.nom.localeCompare(y.j.nom));
+  const tri = (k, choix, tous) => `<select data-c="fj" data-v="${k}" aria-label="${tous}">${options(choix, f[k], tous)}</select>`;
+  const lettres = nom => Object.fromEntries(Object.keys(COULEURS).map(x => [x, `${nom} ${x}`]));
   return entete('Base de la cellule', 'Joueurs', `<button class="b" data-a="csv">Exporter (Excel)</button><button class="b rouge" data-a="nouveauJoueur">Nouvelle fiche joueur</button>`)
-    + `<div class="filtres"><input type="search" id="qj" placeholder="Nom ou club" value="${e(f.q)}" data-i="qJoueur" aria-label="Chercher un joueur"><select data-c="fj" data-v="avis" aria-label="Avis">${options(Object.fromEntries(AVIS.map(a => [a.id, a.nom])), f.avis, 'Tous les avis')}</select><select data-c="fj" data-v="qualite" aria-label="Qualité">${options(Object.fromEntries(QUALITES.map(a => [a.id, a.nom])), f.qualite, 'Toutes les qualités')}</select><select data-c="fj" data-v="poste" aria-label="Poste">${options(POSTES, f.poste, 'Tous les postes')}</select></div>
-    <div id="corps">${l.length ? `<p class="aide">${l.length} joueur${l.length > 1 ? 's' : ''}</p><div class="carte tj"><div class="tj-l tj-h" aria-hidden="true"><span>Joueur</span><span>Poste</span><span>Qualité Ligue 2</span><span>Avis</span><span>Né en</span><span>Contrat</span><span>Matchs</span></div>${l.map(x => carteJoueur(x.j, x.a, x.q, x.n)).join('')}</div>` : vide(S.tous('joueur').length ? 'Aucun joueur ne correspond à ces filtres.' : 'Les joueurs que tu observes arrivent ici. Tu peux aussi créer une fiche directement.')}</div>`;
+    + `<div class="filtres"><input type="search" id="qj" placeholder="Nom ou club" value="${e(f.q)}" data-i="qJoueur" aria-label="Chercher un joueur">${tri('niveau', lettres('Niveau'), 'Tous les niveaux')}${tri('potentiel', lettres('Potentiel'), 'Tous les potentiels')}${tri('observation', OBSERVATION, 'Toutes les observations')}${tri('interet', INTERET, 'Tous les intérêts')}${tri('poste', POSTES, 'Tous les postes')}</div>
+    <div id="corps">${l.length ? `<p class="aide">${l.length} joueur${l.length > 1 ? 's' : ''}</p><div class="carte tj"><div class="tj-l tj-h" aria-hidden="true"><span>Joueur</span><span>Poste</span><span>Niveau</span><span>Statut</span><span>Né en</span><span>Contrat</span><span>Matchs</span></div>${l.map(x => carteJoueur(x.j, x.c, x.o, x.n)).join('')}</div>` : vide(S.tous('joueur').length ? 'Aucun joueur ne correspond à ces filtres.' : 'Les joueurs que tu observes arrivent ici. Tu peux aussi créer une fiche directement.')}</div>`;
 }
-const carteJoueur = (j, a, q, n) => `<a class="tj-l" href="${lien('joueur', j.id)}"><span class="tj-j">${photo(j)}<span><b>${e(j.nom)}</b><small>${e(j.club || 'Club à préciser')}</small></span></span><span class="tj-p">${e(POSTES[j.poste] || '')}</span><span class="tj-q">${hermines(qualite(q)?.n || 0)}<small>${qualite(q)?.nom || 'À évaluer'}</small></span><span class="tj-a">${pastille(a, '<span class="gris">Sans avis</span>')}</span><span class="tj-x">${e(j.naissance || '')}</span><span class="tj-x">${e(j.contrat || '')}</span><span class="tj-n">${n}<small> match${n > 1 ? 's' : ''}</small></span></a>`;
+const carteJoueur = (j, c, o, n) => `<a class="tj-l" href="${lien('joueur', j.id)}"><span class="tj-j">${photo(j)}<span><b>${e(j.nom)}</b><small>${e(j.club || 'Club à préciser')}</small></span></span><span class="tj-p">${e(POSTES[j.poste] || '')}</span><span class="tj-q">${c.niveau || c.potentiel ? `<b>${e(c.niveau || '–')}</b><small>Potentiel ${e(c.potentiel || '–')}</small>` : `<small>${ancienAvis(c) || 'À évaluer'}</small>`}</span><span class="tj-a"><span class="pastille note">${INTERET[interetDe(j) === 'none' ? '' : j.interet] || OBSERVATION[o] || ''}</span></span><span class="tj-x">${e(j.naissance || '')}</span><span class="tj-x">${e(j.contrat || '')}</span><span class="tj-n">${n}<small> match${n > 1 ? 's' : ''}</small></span></a>`;
 
 /** Forces et faiblesses relevées par toute la cellule (matchs et évaluations), par domaine. */
 function profil(id) {
@@ -361,7 +379,7 @@ function blocStats(id, j) {
   const k = `${id}|${j.club}`, r = statsF.get(k);
   if (!r) {
     statsF.set(k, { attente: true });
-    const bsd = /^bsd-(\d+)$/.exec(id)?.[1] || j.bsd || null, debut = `${(D.index?.saison || String(new Date().getFullYear() - (new Date().getMonth() < 6))).slice(0, 4)}-07-01`;
+    const bsd = /^bsd-(\d+)$/.exec(id)?.[1] || j.bsd || E.bsd(id), debut = `${(D.index?.saison || String(new Date().getFullYear() - (new Date().getMonth() < 6))).slice(0, 4)}-07-01`;
     B.statsJoueur(c, j.club, { id: bsd ? +bsd : null, meme: n => memeNom(n, j.nom) }, debut)
       .then(x => { statsF.set(k, x || { rien: true }); if (x?.id && !bsd) S.poser('joueur', id, { bsd: x.id }); }, () => statsF.set(k, { rien: true }))
       .then(() => { if (route().p === 'joueur' && route().id === id) rendreDoux(); if (statsF.get(k).rien) setTimeout(() => statsF.delete(k), 30000); });
@@ -385,25 +403,25 @@ function blocStats(id, j) {
     <p class="aide">Source : feuilles et statistiques de match BSD. Note sur 10 de la source, pondérée par les minutes ; chiffres « par match » ramenés à 90 minutes.</p></div></section>`;
 }
 function pageJoueur(id) {
-  const j = S.lire('joueur', id); if (!j) return vide('Joueur introuvable.');
+  const j = S.lire('joueur', id);
+  if (!j) { const v = E.canon(id); if (v !== id && S.lire('joueur', v)) { location.replace(lien('joueur', v)); return ''; } return vide('Joueur introuvable.'); }
   const v = S.lire('eval', [id, moiId()].join('|')) || {}, autres = evalsDe(id).filter(x => x.par !== moiId()), o = obsDe(id), n = tagsCumules(id);
-  const listes = S.tous('liste').filter(l => (l.items || []).some(i => i.joueur === id)), q = qualite(v.qualite) || qualite(qualiteCourante(id));
+  const listes = S.tous('liste').filter(l => (l.items || []).some(i => i.joueur === id)), c = courant(id);
   const champ = (k, t, x = '') => `<label>${t}<input value="${e(j[k])}" data-c="jInfo" data-v="${k}" ${x}></label>`;
   const synth = (x, s) => Object.entries(x.tags || {}).filter(y => s * y[1] > 0).map(y => y[0]);
   return `<header class="fiche"><label class="fiche-ph" title="Changer la photo">${photo(j, 'g')}<input type="file" accept="image/*" data-photo hidden><span class="nimp">${j.photo ? 'Changer la photo' : 'Ajouter une photo'}</span></label><div class="fiche-id"><h1>${e(j.nom)}</h1><p>${[POSTES[j.poste], j.club, j.naissance && `né en ${j.naissance}`, j.pied && `pied ${j.pied.toLowerCase()}`, j.taille && `${j.taille} cm`].filter(Boolean).map(e).join(' · ')}</p></div>
-    <div class="fiche-q"><span>Qualité pour la Ligue 2</span>${hermines(q?.n || 0)}<b>${q?.nom || 'À évaluer'}</b>${pastille(avisCourant(id))}</div></header>
+    <div class="fiche-q"><small>Niveau actuel</small><b>${e(c.niveau || '–')}</b><small>Potentiel</small><b>${e(c.potentiel || '–')}</b>${c.niveau || c.potentiel ? '' : pastille(c)}</div></header>
   <div class="barre"><div class="actions"><button class="b rouge" data-a="ajoutListe" data-v="${e(id)}">Ajouter à une liste</button><button class="b" data-a="imprimer">Imprimer la fiche</button>${K.admin() ? '<button class="b" data-a="regrouper">Fusionner un doublon</button>' : ''}${j.photo ? '<button class="lien" data-a="photoOter">Retirer ma photo</button>' : ''}</div></div>
   ${profil(id)}
   ${blocStats(id, j)}
   <div class="deux"><div>
-    <section><h2>Mon évaluation</h2><div class="carte pc"><h3>Qualité du joueur pour la Ligue 2</h3><div class="choix q">${QUALITES.map(x => `<button data-a="qualite" data-v="${x.id}" aria-pressed="${v.qualite === x.id}">${hermines(x.n)}${x.nom}</button>`).join('')}</div>
-      <h3>Avis</h3><div class="choix">${AVIS.map(a => `<button data-a="evAvis" data-v="${a.id}" aria-pressed="${v.avis === a.id}" style="--c:${a.c}" title="${a.aide}">${a.nom}</button>`).join('')}</div>
+    <section><h2>Mon évaluation</h2><div class="carte pc">${saisieNotes('ev', v)}${saisieEtiquettes('ev', v)}
       <h3>Points forts et points faibles <em>les chiffres viennent des matchs observés</em></h3>${grille(v.tags || {}, 'evTag', n)}
       <div class="deux egal fm"><label class="plus-l">Ses points forts<textarea rows="4" data-c="ev" data-v="forces">${e(v.forces)}</textarea></label><label class="moins-l">Ses faiblesses<textarea rows="4" data-c="ev" data-v="faiblesses">${e(v.faiblesses)}</textarea></label></div>
       <label>Synthèse et projection dans notre effectif<textarea rows="4" data-c="ev" data-v="synthese">${e(v.synthese)}</textarea></label></div></section>
-    ${autres.length ? `<section><h2>Évaluations des autres recruteurs</h2>${autres.map(x => `<div class="carte pc"><p><b>${e(x.parNom)}</b> · ${court(x.maj)} ${pastille(x.avis)} ${x.qualite ? hermines(qualite(x.qualite)?.n || 0) + ' ' + (qualite(x.qualite)?.nom || '') : ''}</p>${synth(x, 1).length || x.forces ? `<p class="plus">${e([synth(x, 1).join(', '), x.forces].filter(Boolean).join('. '))}</p>` : ''}${synth(x, -1).length || x.faiblesses ? `<p class="moins">${e([synth(x, -1).join(', '), x.faiblesses].filter(Boolean).join('. '))}</p>` : ''}${x.synthese ? `<p class="texte">${e(x.synthese)}</p>` : ''}</div>`).join('')}</section>` : ''}
+    ${autres.length ? `<section><h2>Évaluations des autres recruteurs</h2>${autres.map(x => `<div class="carte pc"><p><b>${e(x.parNom)}</b> · ${court(x.maj)} ${pastille(x)} ${etiquettes(x)}</p>${synth(x, 1).length || x.forces ? `<p class="plus">${e([synth(x, 1).join(', '), x.forces].filter(Boolean).join('. '))}</p>` : ''}${synth(x, -1).length || x.faiblesses ? `<p class="moins">${e([synth(x, -1).join(', '), x.faiblesses].filter(Boolean).join('. '))}</p>` : ''}${x.synthese ? `<p class="texte">${e(x.synthese)}</p>` : ''}</div>`).join('')}</section>` : ''}
     <section><h2>Matchs observés</h2>${o.length ? `<div class="carte">${o.map(x => ligneObs(x)).join('')}</div>` : vide('Pas encore observé en match.')}</section>
-  </div><aside><section><h2>Identité</h2><div class="carte champs une">${champ('nom', 'Nom')}<label>Poste<select data-c="jInfo" data-v="poste">${options(POSTES, j.poste, 'À préciser')}</select></label>${champ('club', 'Club')}${champ('naissance', 'Année de naissance', 'inputmode="numeric" maxlength="4"')}<label>Pied fort<select data-c="jInfo" data-v="pied">${options(['Droit', 'Gauche', 'Deux pieds'], j.pied, 'À préciser')}</select></label>${champ('taille', 'Taille (cm)', 'inputmode="numeric"')}${champ('nationalite', 'Nationalité')}${champ('contrat', 'Fin de contrat')}</div></section>
+  </div><aside><section><h2>Statuts</h2><div class="carte champs une"><label>Observation<select data-c="jInfo" data-v="observation">${options(OBSERVATION, observationDe(j))}</select></label><label>Intérêt<select data-c="jInfo" data-v="interet">${options(INTERET, interetDe(j))}</select></label></div></section><section><h2>Identité</h2><div class="carte champs une">${champ('nom', 'Nom')}<label>Poste<select data-c="jInfo" data-v="poste">${options(POSTES, j.poste, 'À préciser')}</select></label>${champ('club', 'Club')}${champ('naissance', 'Année de naissance', 'inputmode="numeric" maxlength="4"')}<label>Pied fort<select data-c="jInfo" data-v="pied">${options(['Droit', 'Gauche', 'Deux pieds'], j.pied, 'À préciser')}</select></label>${champ('taille', 'Taille (cm)', 'inputmode="numeric"')}${champ('nationalite', 'Nationalité')}${champ('contrat', 'Fin de contrat')}</div></section>
     <section><h2>Dans les listes</h2>${listes.length ? `<div class="carte">${listes.map(l => `<a class="ll" href="${lien('liste', l.id)}">${e(l.nom)}</a>`).join('')}</div>` : '<p class="aide">Dans aucune liste.</p>'}</section>
     ${K.admin() ? '<p><button class="lien" data-a="supprimerJoueur">Supprimer cette fiche</button></p>' : ''}</aside></div>`;
 }
@@ -418,8 +436,8 @@ function pageListe(id) {
   const l = S.lire('liste', id); if (!l) return vide('Liste introuvable.');
   return entete('Liste de recrutement', e(l.nom), '<button class="b" data-a="imprimer">Imprimer</button><button class="b rouge" data-a="listeAjout">Ajouter un joueur</button>')
   + `<div class="carte champs nimp"><label class="large">Nom de la liste<input value="${e(l.nom)}" data-c="lInfo" data-v="nom"></label><label>Poste recherché<input value="${e(l.besoin)}" data-c="lInfo" data-v="besoin"></label><label>Échéance<input value="${e(l.echeance)}" data-c="lInfo" data-v="echeance" placeholder="Mercato d'hiver"></label></div>
-  ${(l.items || []).length ? `<ol class="rang">${l.items.map((i, k) => { const j = S.lire('joueur', i.joueur) || { nom: i.nom || 'Joueur' }, q = qualite(qualiteCourante(i.joueur)); return `<li class="carte"><span class="pos">${k + 1}</span><div class="rg">${photo({ ...j, id: i.joueur })}<a href="${lien('joueur', i.joueur)}"><b>${e(j.nom)}</b><small>${[POSTES[j.poste], j.club].filter(Boolean).map(e).join(' · ')}</small></a></div><div class="rq">${hermines(q?.n || 0)}<span>${q?.nom || 'À évaluer'}</span></div>${pastille(avisCourant(i.joueur), '<span class="gris">Sans avis</span>')}
-    <select data-c="lItem" data-v="${k}|statut" aria-label="Statut">${options(STATUTS, i.statut || STATUTS[0])}</select><input value="${e(i.note)}" data-c="lItem" data-v="${k}|note" placeholder="Remarque" aria-label="Remarque"><span class="nimp actions"><button class="lien" data-a="lMonter" data-v="${k}" ${k ? '' : 'disabled'}>Monter</button><button class="lien" data-a="lRetirer" data-v="${k}">Retirer</button></span></li>`; }).join('')}</ol>` : vide('Liste vide : ajoute un joueur ici, depuis sa fiche ou depuis un match.')}
+  ${(l.items || []).length ? `<ol class="rang">${l.items.map((i, k) => { const j = S.lire('joueur', i.joueur) || { nom: i.nom || 'Joueur' }; return `<li class="carte"><span class="pos">${k + 1}</span><div class="rg">${photo({ ...j, id: i.joueur })}<a href="${lien('joueur', i.joueur)}"><b>${e(j.nom)}</b><small>${[POSTES[j.poste], j.club].filter(Boolean).map(e).join(' · ')}</small></a></div><div class="rq"><span>${OBSERVATION[observationDe({ ...j, id: i.joueur })] || ''}</span></div>${pastille(courant(i.joueur), '<span class="gris">Sans note</span>')}
+    <select data-c="lItem" data-v="${k}|interet" aria-label="Intérêt dans cette liste">${options(INTERET, i.interet || ancienStatut(i.statut, 'interet'), `Comme le joueur : ${INTERET[interetDe(j)] || '–'}`)}</select><input value="${e(i.note)}" data-c="lItem" data-v="${k}|note" placeholder="Remarque" aria-label="Remarque"><span class="nimp actions"><button class="lien" data-a="lMonter" data-v="${k}" ${k ? '' : 'disabled'}>Monter</button><button class="lien" data-a="lRetirer" data-v="${k}">Retirer</button></span></li>`; }).join('')}</ol>` : vide('Liste vide : ajoute un joueur ici, depuis sa fiche ou depuis un match.')}
   <p class="nimp"><button class="lien" data-a="supprimerListe">Supprimer la liste</button></p>`;
 }
 
@@ -439,7 +457,7 @@ function pageReglages() {
   <section><h2>Championnats</h2><div class="carte">${D.comps.map(c => `<p class="rc"><b>${e(c.nom)}</b><span>${e(c.pays)}</span><em>${c.matchs} matchs, ${c.feuilles} feuille${c.feuilles > 1 ? 's' : ''}</em></p>`).join('') || vide('Aucun calendrier chargé.')}</div>
   <p class="aide">${D.index ? `Dernier passage du robot ${ilya(D.index.maj)}. Sources : ${D.index.sources.map(e).join(', ')}.` : ''} ${D.index?.alerte ? `<b>${e(D.index.alerte)}</b>` : ''}</p><div class="actions"><button class="b rouge" data-a="actualiser">Actualiser maintenant</button><button class="b" data-a="toutGarder">Tout garder pour le hors ligne</button><button class="b" data-a="eco" aria-pressed="${!!localStorage.getItem('kavout.eco')}">${localStorage.getItem('kavout.eco') ? 'Remettre les photos en ligne' : 'Couper les photos en ligne'}</button></div><p class="aide" id="avance">Les calendriers, mes déplacements, les matchs observés et ceux d'hier à demain sont gardés automatiquement. « Tout garder » ajoute toutes les feuilles de la saison : à faire en Wi-Fi.</p></section></div></div>`;
 }
-const vueEquipe = () => `${K.equipe.slice().sort((a, b) => a.nom.localeCompare(b.nom)).map(x => `<div class="mb ${x.actif ? '' : 'coupe'}"><span class="qui"><i aria-hidden="true">${e(initiales(x.nom))}</i><span><b>${e(x.nom)}</b><small>${e(x.email || '')}</small></span></span><span class="pastille note">${!x.actif ? 'Accès coupé' : x.role === 'admin' ? 'Administrateur' : x.role === 'lecteur' ? 'Lecteur' : 'Recruteur'}</span><span class="actions">${x.uid === K.membre()?.uid ? '<small class="gris">C\'est toi</small>' : `${x.role === 'lecteur' ? '' : `<button class="lien" data-a="cptRole" data-v="${e(x.uid)}">${x.role === 'admin' ? 'Passer recruteur' : 'Passer administrateur'}</button>`}<button class="lien" data-a="cptPasse" data-v="${e(x.uid)}">Nouveau mot de passe</button><button class="lien" data-a="cptActif" data-v="${e(x.uid)}">${x.actif ? "Couper l'accès" : "Rendre l'accès"}</button>`}</span></div>`).join('')}<div class="actions mb-b"><button class="b rouge" data-a="cptNouveau">Créer un compte</button></div>`;
+const vueEquipe = () => `${K.equipe.slice().sort((a, b) => a.nom.localeCompare(b.nom)).map(x => `<div class="mb ${x.actif ? '' : 'coupe'}"><span class="qui"><i aria-hidden="true">${e(initiales(x.nom))}</i><span><b>${e(x.nom)}</b><small>${e(x.email || '')}</small></span></span><span class="pastille note">${!x.actif ? 'Accès coupé' : x.role === 'admin' ? 'Administrateur' : x.role === 'lecteur' ? 'Lecteur' : x.role === 'synchro' ? 'Synchronisation' : 'Recruteur'}</span><span class="actions">${x.uid === K.membre()?.uid ? '<small class="gris">C\'est toi</small>' : `${['lecteur', 'synchro'].includes(x.role) ? '' : `<button class="lien" data-a="cptRole" data-v="${e(x.uid)}">${x.role === 'admin' ? 'Passer recruteur' : 'Passer administrateur'}</button>`}<button class="lien" data-a="cptPasse" data-v="${e(x.uid)}">Nouveau mot de passe</button><button class="lien" data-a="cptActif" data-v="${e(x.uid)}">${x.actif ? "Couper l'accès" : "Rendre l'accès"}</button>`}</span></div>`).join('')}<div class="actions mb-b"><button class="b rouge" data-a="cptNouveau">Créer un compte</button></div>`;
 async function majEquipe() { await K.chargerEquipe(); const n = $('#equipe'); if (n) n.innerHTML = vueEquipe(); }
 /** Le mot de passe de départ n'est montré qu'une fois, à l'administrateur. */
 const montrerPasse = (nom, email, p) => { ouvrirPanneau(`<header class="pj"><div><h2>À transmettre à ${e(nom)}</h2></div><button class="b clair" data-a="fermer">Fermer</button></header><div class="pc"><p>Donne ces deux informations de vive voix ou par message privé. Le mot de passe sera changé à la première connexion et ne sera plus affiché.</p><dl class="acces"><dt>Adresse</dt><dd>${e(email || '')}</dd><dt>Mot de passe de départ</dt><dd>${e(p)}</dd></dl></div>`); };
@@ -538,15 +556,16 @@ const A = {
   fermer, imprimer: () => print(),
   comp: v => { etat.comp = v; etat.jour = null; etat.q = ''; rendre(); suivreScores().then(x => x && rendreDoux()); }, jour: v => { etat.jour = +v; rendre(); suivreScores().then(x => x && rendreDoux()); },
   mode: v => { etat.mode = v; rendre(); }, cote: v => { etat.cote = v; rendre(); },
-  filtreAvis: v => { etat.j = { q: '', avis: v, poste: '', qualite: '' }; location.hash = '#/joueurs'; },
+  filtreNiveau: v => { etat.j = { ...sansFiltre(), niveau: v }; location.hash = '#/joueurs'; },
   chrono: v => { const c = { '1': { etat: '1', debut: Date.now() }, pause: { etat: 'pause' }, '2': { etat: '2', debut: Date.now() }, fin: { etat: 'fin' } }[v] || null; S.poser('suivi', suiviId(mid()), { chrono: c }); rendre(); },
   prevu: () => { S.poser('suivi', suiviId(mid()), { prevu: !suivi(mid()).prevu }); rendre(); },
   officiel: async v => { const id = mid(), m = match(id), f = feuille(id);
     if (!confirm('Remplacer la correction par la version officielle ?')) return;
-    if (v === 'dom' || v === 'ext') for (const j of f.corr[v].joueurs) { const o = f.officielle[v].joueurs.find(x => x.id === j.id) || f.officielle[v].joueurs.find(x => memeNom(x.nom, j.nom)); if (o && o.id !== j.id) S.regrouper(j.id, o.id, { nom: o.nom, club: m[v].nom }); }
+    if (v === 'dom' || v === 'ext') for (const j of f.corr[v].joueurs) { const jid = E.canon(j.id), o = f.officielle[v].joueurs.find(x => E.canon(x.id) === jid) || f.officielle[v].joueurs.find(x => memeNom(x.nom, j.nom)); if (o && E.canon(o.id) !== jid && !jid.startsWith('as-')) S.regrouper(jid, E.canon(o.id), { nom: o.nom, club: m[v].nom }); }   // un joueur du référentiel garde son id
     poserPartie(id, v, null); rendre(); },
   ouvrirJoueur: v => panneauJoueur(mid(), v),
-  avis: v => { const o = monObs(etat.pan.mid, etat.pan.jid); majObs({ avis: o?.avis === v ? '' : v }); panneauJoueur(etat.pan.mid, etat.pan.jid); },
+  obsNote: v => { const p = etat.pan; majObs(noter(monObs(p.mid, p.jid), v)); panneauJoueur(p.mid, p.jid); },
+  obsEtiq: v => { const p = etat.pan; majObs({ etiquettes: basculer(monObs(p.mid, p.jid)?.etiquettes, v) }); panneauJoueur(p.mid, p.jid); },
   tag: v => { const o = monObs(etat.pan.mid, etat.pan.jid); majObs({ tags: tourner(o?.tags || {}, v) }); panneauJoueur(etat.pan.mid, etat.pan.jid); },
   noteMin: () => { const n = $('#noteMin'), t = n.value.trim(); if (!t) return; const p = etat.pan, o = monObs(p.mid, p.jid), m = minute(p.mid); majObs({ notes: [...(o?.notes || []), { min: m?.t ? m.txt : '', t }] }); n.value = ''; panneauJoueur(p.mid, p.jid); $('#noteMin').focus(); },
   noteOter: v => { const p = etat.pan, o = monObs(p.mid, p.jid); majObs({ notes: o.notes.filter((_, i) => i !== +v) }); panneauJoueur(p.mid, p.jid); },
@@ -554,7 +573,7 @@ const A = {
   versFiche: v => { if (etat.pan) retenir(etat.pan.mid, v); location.hash = lien('joueur', v); },
   coller: c => { const id = mid(), m = match(id); demander('Lire une feuille', `<p class="aide">${aideLecture()} Une photo par équipe donne le meilleur résultat. Tu peux aussi taper : une ligne par joueur, « 10 Nom Prénom », puis « Remplaçants ».</p><textarea name="t" rows="8" data-lec placeholder="Colle ici le texte de la feuille" aria-label="Texte de la feuille"></textarea><div id="apercu"></div>`, validerLecture, 'Valider la feuille'); etat.lec = { id, cote: c, inverse: false, r: null }; },
   lecCote: () => { etat.lec.cote = etat.lec.cote === 'dom' ? 'ext' : 'dom'; apercu(); }, lecInverser: () => { etat.lec.inverse = !etat.lec.inverse; apercu(); },
-  formeFiche: v => { const [c, ...r] = v.split('|'), m = match(mid()), j = formes.get(m.id)?.[c]?.joueurs.find(x => x.id === r.join('|')); if (!j) return; noterJoueur(j.id, { nom: j.nom, poste: j.poste, club: m[c].nom, logo: m[c].logo, comp: m.comp }); location.hash = lien('joueur', j.id); },
+  formeFiche: v => { const [c, ...r] = v.split('|'), m = match(mid()), j = formes.get(m.id)?.[c]?.joueurs.find(x => x.id === r.join('|')); if (!j) return; const id = E.canon(j.id); noterJoueur(id, { nom: j.nom, poste: j.poste, club: m[c].nom, logo: m[c].logo, comp: m.comp }); location.hash = lien('joueur', id); },
   cleBsd: async () => { B.definirCle($('#cleBsd').value); formes.clear(); if (!B.cle()) { rendre(); toast('Clé retirée de cet appareil'); return; } const z = $('#etatCle'); z.textContent = 'Vérification…'; try { const l = await B.tester(), n = l.filter(x => x[1]).length; etat.cleTxt = `Clé acceptée : ${n} championnats sur ${l.length} disponibles.`; } catch (err) { etat.cleTxt = B.etat.erreur || 'Pas de réponse : la clé sera essayée au prochain passage.'; } rendre(); actualiser(); },
   effectif: v => { const id = mid(), [c, ...r] = v.split('|'), j = effectif(match(id)[c].nom).find(x => x.id === r.join('|')); if (!j) return; ajouterA(id, c, [{ ...j, tit: feuille(id)[c].joueurs.filter(x => x.tit).length < 11 }]); rendre(); },
   edAjouter: c => { const id = mid(); demander('Ajouter un joueur', `<label>Numéro<input name="num" inputmode="numeric"></label><label>Nom<input name="nom" required list="connus2"></label>${datalist().replace('"connus"', '"connus2"')}<label>Poste<select name="poste">${options(POSTES, '', 'À préciser')}</select></label><label>Statut<select name="tit"><option value="1">Titulaire</option><option value="">Remplaçant</option></select></label>`, d => ajouterA(id, c, [{ ...d, num: parseInt(d.num) || null }])); },
@@ -567,10 +586,10 @@ const A = {
   baseComp: v => { Object.assign(etat.base, { comp: v, club: '' }); montrerBase(); $('.feuillet').scrollTop = 0; },
   ficheBase: v => { fermer(); location.hash = lien('joueur', v); },
   baseClub: v => { etat.base.club = v; montrerBase(); $('.feuillet').scrollTop = 0; },
-  prendreBase: v => { const j = etat.base?.l[+v]; if (!j) return; const f = ficheDe(j); const id = f?.id || creerJoueur({ nom: j.nom, club: j.club, poste: j.poste, logo: j.logo, comp: j.comp, wph: j.wph }); fermer(); if (f) toast('Cette fiche existe déjà : la voici'); location.hash = lien('joueur', id); },
+  prendreBase: v => { const j = etat.base?.l[+v]; if (!j) return; const f = ficheDe(j); const id = f?.id || creerJoueur({ id: j.id, nom: j.nom, club: j.club, poste: j.poste, logo: j.logo, comp: j.comp, wph: j.wph }); fermer(); if (f) toast('Cette fiche existe déjà : la voici'); location.hash = lien('joueur', id); },
   aLaMain: () => demander('Nouvelle fiche joueur', `<p class="aide">Pour un joueur absent de la base (autre championnat, jeune, essai).</p><label>Nom<input name="nom" required value="${e(etat.base?.q || '')}"></label><label>Club<input name="club" value="${e(etat.base?.club || '')}"></label><label>Poste<select name="poste">${options(POSTES, '', 'À préciser')}</select></label>`, d => { const id = creerJoueur(d); location.hash = lien('joueur', id); }, 'Créer la fiche'),
-  qualite: v => { const id = mid(), x = S.lire('eval', [id, moiId()].join('|')); majEval(id, { qualite: x?.qualite === v ? '' : v }); rendre(); },
-  evAvis: v => { const id = mid(), x = S.lire('eval', [id, moiId()].join('|')); majEval(id, { avis: x?.avis === v ? '' : v }); rendre(); },
+  evNote: v => { const id = mid(); majEval(id, noter(S.lire('eval', [id, moiId()].join('|')), v)); rendre(); },
+  evEtiq: v => { const id = mid(); majEval(id, { etiquettes: basculer(S.lire('eval', [id, moiId()].join('|'))?.etiquettes, v) }); rendre(); },
   evTag: v => { const id = mid(), x = S.lire('eval', [id, moiId()].join('|')); majEval(id, { tags: tourner(x?.tags || {}, v) }); rendre(); },
   photoOter: () => { S.poser('joueur', mid(), { photo: '' }); rendre(); },
   regrouper: () => { const id = mid(), l = S.tous('joueur').filter(j => j.id !== id).sort((a, b) => a.nom.localeCompare(b.nom)); demander('Fusionner un doublon', `<p class="aide">Les observations et évaluations de l'autre fiche rejoignent celle-ci.</p><label>Autre fiche du même joueur<select name="autre" required>${options(Object.fromEntries(l.map(j => [j.id, `${j.nom}${j.club ? ' (' + j.club + ')' : ''}`])), '', 'Choisir')}</select></label>`, d => { S.regrouper(d.autre, id); toast('Fiches fusionnées'); }, 'Fusionner'); },
@@ -584,9 +603,9 @@ const A = {
   exporter: () => partager(`kavout-${S.slug(S.moi().nom)}-${cleJour(new Date())}.json`, JSON.stringify(S.exporter()), 'application/json'),
   installer: async () => { if (!invite) return; invite.prompt(); await invite.userChoice; invite = null; rendre(); },
   importer: () => $('#fichier').click(),
-  csv: () => { const c = x => `"${String(x ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`; const L = [['Nom', 'Poste', 'Club', 'Année', 'Pied', 'Contrat', 'Avis', 'Qualité L2', 'Matchs observés', 'Points forts', 'Faiblesses', 'Synthèse', 'Recruteur']];
-    for (const j of S.tous('joueur')) { const vs = evalsDe(j.id); for (const v of vs.length ? vs : [{}]) { const t = s => Object.entries(v.tags || {}).filter(y => s * y[1] > 0).map(y => y[0]).join(', '); L.push([j.nom, POSTES[j.poste], j.club, j.naissance, j.pied, j.contrat, avis(v.avis || avisCourant(j.id))?.nom, qualite(v.qualite)?.nom, obsDe(j.id).length, [t(1), v.forces].filter(Boolean).join('. '), [t(-1), v.faiblesses].filter(Boolean).join('. '), v.synthese, v.parNom]); } }
-    partager('kavout-joueurs.csv', '﻿' + L.map(l => l.map(c).join(';')).join('\r\n'), 'text/csv'); },
+  csv: () => { const c = x => `"${String(x ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`; const L = [['Nom', 'Poste', 'Club', 'Année', 'Pied', 'Contrat', 'Niveau', 'Potentiel', 'Étiquettes', 'Observation', 'Intérêt', 'Ancien avis', 'Matchs observés', 'Points forts', 'Faiblesses', 'Synthèse', 'Recruteur']];
+    for (const j of S.tous('joueur')) { const vs = evalsDe(j.id), n = courant(j.id); for (const v of vs.length ? vs : [{}]) { const t = s => Object.entries(v.tags || {}).filter(y => s * y[1] > 0).map(y => y[0]).join(', '); L.push([j.nom, POSTES[j.poste], j.club, j.naissance, j.pied, j.contrat, v.niveau || n.niveau, v.potentiel || n.potentiel, (v.etiquettes || []).join(', '), OBSERVATION[observationDe(j)], INTERET[interetDe(j)], ancienAvis(v.avis || v.qualite ? v : n), obsDe(j.id).length, [t(1), v.forces].filter(Boolean).join('. '), [t(-1), v.faiblesses].filter(Boolean).join('. '), v.synthese, v.parNom]); } }
+    partager('kavout-joueurs.csv', '\ufeff' + L.map(l => l.map(c).join(';')).join('\r\n'), 'text/csv'); },
   actualiser: async () => { await chargerTout(); rendre(); toast(D.erreur ? 'Pas de réseau : dernières données gardées.' : 'À jour'); },
   eco: () => { localStorage.getItem('kavout.eco') ? localStorage.removeItem('kavout.eco') : localStorage.setItem('kavout.eco', '1'); rendre(); },
   toutGarder: async () => { const n = await preparer([...D.matchs.keys()], (i, t) => { const p = $('#avance'); if (p) p.textContent = `${i} feuilles gardées sur ${t}`; }); toast(n ? `${n} feuilles gardées sur cet appareil` : 'Aucune feuille à garder pour le moment'); },
@@ -601,17 +620,17 @@ const A = {
   exemple: () => { const m = S.tous('match').find(x => x.exemple); m ? retirerExemple(m.id) : ajouterExemple(); rendre(); },
 };
 const majEval = (id, v) => S.poser('eval', [id, moiId()].join('|'), { joueur: id, par: moiId(), parNom: S.moi().nom, ...v });
-function creerJoueur(d) {
+function creerJoueur({ id: ref, ...d }) {
   const k = S.tous('joueur').find(j => S.slug(j.nom) === S.slug(d.nom) && (!d.club || !j.club || S.slug(j.club) === S.slug(d.club)));
-  const id = k?.id || 'm-' + S.slug(d.nom) + (d.club ? '-' + S.slug(d.club) : ''); noterJoueur(id, { ...d, nom: d.nom.trim(), club: d.club?.trim() }); return id;
+  const id = k?.id || ref || idBase(d.nom, d.club) || 'm-' + S.slug(d.nom) + (d.club ? '-' + S.slug(d.club) : ''); noterJoueur(id, { ...d, nom: d.nom.trim(), club: d.club?.trim() }); return id;
 }
 /* ---------- nouvelle fiche : recherche dans la base de joueurs */
-const ficheDe = j => S.tous('joueur').find(x => S.slug(x.nom) === S.slug(j.nom) && S.slug(x.club) === S.slug(j.club));
+const ficheDe = j => S.lire('joueur', j.id) || S.tous('joueur').find(x => S.slug(x.nom) === S.slug(j.nom) && S.slug(x.club) === S.slug(j.club));
 async function chercherJoueur() {
   etat.base = { q: '', comp: '', club: '', l: [] };
   ouvrirPanneau(`<header class="pj"><div><h2>Nouvelle fiche joueur</h2><p>Choisis le championnat puis le club, ou tape un nom : la fiche se remplit toute seule.</p></div><button class="b clair" data-a="fermer">Fermer</button></header>
     <div class="pc cherche"><input type="search" data-base="q" placeholder="Nom du joueur ou du club" aria-label="Nom du joueur ou du club" autocomplete="off" autocapitalize="words" spellcheck="false"></div>
-    <div id="resBase" aria-live="polite"><p class="pc aide">Chargement de la base…</p></div><p class="pc aide bas-base">Pas dans la base ? <button class="lien" data-a="aLaMain">Créer la fiche à la main</button><br><small>Effectifs : Wikipédia (CC BY-SA). Photos et logos : Wikimedia Commons et TheSportsDB.</small></p>`, true);
+    <div id="resBase" aria-live="polite"><p class="pc aide">Chargement de la base…</p></div><p class="pc aide bas-base">Pas dans la base ? <button class="lien" data-a="aLaMain">Créer la fiche à la main</button><br><small>${E.connus() ? "Effectifs de la cellule ; clubs pas encore repris : " : 'Effectifs : '}Wikipédia (CC BY-SA). Logos et autres photos : Wikimedia Commons et TheSportsDB.</small></p>`, true);
   await baseJoueurs(); montrerBase();
 }
 const nomComp = (b, id) => b.comps?.[id]?.nom || comp(id)?.nom || id;
@@ -640,7 +659,7 @@ function montrerBase() {
   z.innerHTML = fil + (l.length ? `<div class="carte rb">${l.map((j, i) => { const f = ficheDe(j); return `<button class="lj rb-l" data-a="prendreBase" data-v="${i}"><i class="num">${j.num ?? ''}</i>${photo(f ? { ...j, ...fichePhoto(f) } : j)}<span class="lj-nom"><b>${e(j.nom)}</b><small>${e([POSTES[j.poste], j.nat, j.ne && `né en ${j.ne}`].filter(Boolean).join(' · '))}</small></span>${club ? '' : `<span class="rb-c">${logo({ nom: j.club, logo: j.logo })}<small>${e(j.club)}</small></span>`}${f ? '<span class="pastille note">Fiche existante</span>' : ''}</button>`; }).join('')}</div>`
     : `<p class="pc aide">Personne de ce nom${club ? ' dans ce club' : c ? ' dans ce championnat' : ' dans la base'}.</p>`);
 }
-function ajouterListe(id, jid) { const l = S.lire('liste', id); if (l.items.some(i => i.joueur === jid)) return toast('Déjà dans cette liste'); S.poser('liste', id, { items: [...l.items, { joueur: jid, statut: STATUTS[0], note: '' }] }); toast(`Ajouté à « ${l.nom} »`); }
+function ajouterListe(id, jid) { const l = S.lire('liste', id); if (l.items.some(i => i.joueur === jid)) return toast('Déjà dans cette liste'); S.poser('liste', id, { items: [...l.items, { joueur: jid, note: '' }] }); toast(`Ajouté à « ${l.nom} »`); }
 
 const C = { // changements de champs
   suivi: (v, x) => S.poser('suivi', suiviId(mid()), { [v]: x }),
@@ -650,7 +669,7 @@ const C = { // changements de champs
   fj: (v, x) => { etat.j[v] = x; rendre(); },
   profil: (v, x) => { if (x.trim().length > 1) { S.definirProfil(x); toast('Nom enregistré'); } },
   lInfo: (v, x) => { if (v === 'nom' && !x.trim()) return; S.poser('liste', mid(), { [v]: x.trim() }); },
-  lItem: (v, x) => { const [k, c] = v.split('|'), l = S.lire('liste', mid()); S.poser('liste', l.id, { items: l.items.map((i, n) => n === +k ? { ...i, [c]: x } : i) }); },
+  lItem: (v, x) => { const [k, c] = v.split('|'), l = S.lire('liste', mid()); S.poser('liste', l.id, { items: l.items.map((i, n) => { if (n !== +k) return i; const r = { ...i, [c]: x }; if (c === 'interet' && ancienStatut(i.statut, 'interet')) delete r.statut; return r; }) }); },
   edEq: (v, x) => { const [c, k] = v.split('|'); poserPartie(mid(), c, { ...copie(mid(), c), [k]: x.trim() }); },
   edJ: (v, x) => { const [c, i, k] = v.split('|'), q = copie(mid(), c), j = q.joueurs[+i]; if (k === 'nom' && !x.trim()) return; const avant = j.nom; j[k] = k === 'num' ? parseInt(x) || null : k === 'tit' ? !!x : x.trim(); delete j.grille; poserPartie(mid(), c, q);
     if (k === 'nom') { const z = copie(mid(), 'evts'); if (z.some(y => y.cote === c && (y.joueur === avant || y.autre === avant))) { z.forEach(y => { if (y.cote === c) { if (y.joueur === avant) y.joueur = j.nom; if (y.autre === avant) y.autre = j.nom; } }); poserPartie(mid(), 'evts', z); } const r = S.lire('joueur', j.id); if (r) S.poser('joueur', j.id, { nom: j.nom }); } },

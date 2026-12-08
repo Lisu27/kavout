@@ -1,11 +1,12 @@
 -- KAVOUT : contrôle de la protection. Colle et Run : tout est annulé à la fin, rien ne reste dans la base.
 begin;
 do $$
-declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); n int; x jsonb;
+declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; m1 bigint;
+  e1 text := 'as-00000000-0000-4000-8000-000000000001';
   t bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
 begin
-  insert into auth.users (id, email, aud, role) values (a, 'a@essai.invalid', 'authenticated', 'authenticated'), (r, 'r@essai.invalid', 'authenticated', 'authenticated'), (d, 'd@essai.invalid', 'authenticated', 'authenticated'), (s, 's@essai.invalid', 'authenticated', 'authenticated'), (l, 'l@essai.invalid', 'authenticated', 'authenticated');
-  insert into public.membres (uid, id, nom, role, actif) values (a, 'essai-admin', 'Essai admin', 'admin', true), (r, 'essai-recruteur', 'Essai recruteur', 'recruteur', true), (d, 'essai-coupe', 'Essai coupe', 'recruteur', false), (l, 'essai-lecteur', 'Essai lecteur', 'lecteur', true);
+  insert into auth.users (id, email, aud, role) values (a, 'a@essai.invalid', 'authenticated', 'authenticated'), (r, 'r@essai.invalid', 'authenticated', 'authenticated'), (d, 'd@essai.invalid', 'authenticated', 'authenticated'), (s, 's@essai.invalid', 'authenticated', 'authenticated'), (l, 'l@essai.invalid', 'authenticated', 'authenticated'), (y, 'y@essai.invalid', 'authenticated', 'authenticated');
+  insert into public.membres (uid, id, nom, role, actif) values (a, 'essai-admin', 'Essai admin', 'admin', true), (r, 'essai-recruteur', 'Essai recruteur', 'recruteur', true), (d, 'essai-coupe', 'Essai coupe', 'recruteur', false), (l, 'essai-lecteur', 'Essai lecteur', 'lecteur', true), (y, 'essai-synchro', 'Essai synchro', 'synchro', true);
   perform set_config('role', 'authenticated', true);
 
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
@@ -61,20 +62,54 @@ begin
   begin perform public.pousser('[]'); raise exception 'ECHEC 23 : un lecteur ecrit'; exception when insufficient_privilege then null; end;
   select count(*) into n from public.membres; if n <> 1 then raise exception 'ECHEC 24 : un lecteur voit les autres membres'; end if;
 
+  -- Compte « synchro » : lit le carnet et les membres, ecrit les effectifs et les fiches joueurs, rien d'autre.
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.recs where id = 'm|j|essai-admin'; if n <> 1 then raise exception 'ECHEC 25 : la synchro ne lit pas le carnet'; end if;
+  select count(*) into n from public.membres where id like 'essai-%'; if n <> 5 then raise exception 'ECHEC 26 : la synchro ne lit pas les membres'; end if;
+  insert into public.effectifs (id, nom, alias) values (e1, 'Joueur Essai', '{m-essai}');
+  select maj into m1 from public.effectifs where id = e1; if m1 < t then raise exception 'ECHEC 27 : un effectif n''est pas date par la base'; end if;
+  update public.effectifs set nom = 'Joueur Essai', maj = 1 where id = e1;
+  select count(*) into n from public.effectifs where id = e1 and maj = m1; if n <> 1 then raise exception 'ECHEC 28 : un renvoi a l''identique change la date'; end if;
+  perform pg_sleep(0.01);
+  update public.effectifs set retire = true where id = e1;
+  select count(*) into n from public.effectifs where id = e1 and retire and maj > m1; if n <> 1 then raise exception 'ECHEC 29 : la synchro ne corrige pas un effectif'; end if;
+  begin delete from public.effectifs where id = e1; raise exception 'ECHEC 30 : la synchro efface un effectif'; exception when insufficient_privilege then null; end;
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'joueur', 'data', jsonb_build_object('id', e1, 'maj', t, 'nom', 'Joueur Essai'))));
+  if jsonb_array_length(x->'pris') <> 1 then raise exception 'ECHEC 31 : la synchro n''ecrit pas une fiche joueur'; end if;
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'joueur', 'data', jsonb_build_object('id', e1, 'maj', t + 40, 'suppr', true))));
+  if jsonb_array_length(x->'refus') <> 1 then raise exception 'ECHEC 32 : la synchro efface une fiche joueur'; end if;
+  x := public.pousser((select jsonb_agg(jsonb_build_object('type', v, 'data', jsonb_build_object('id', 'essai-synchro-' || v, 'maj', t, 'par', 'essai-synchro'))) from unnest(array['obs', 'eval', 'liste', 'match', 'feuille', 'suivi']) v));
+  if jsonb_array_length(x->'refus') <> 6 then raise exception 'ECHEC 33 : la synchro ecrit autre chose qu''une fiche joueur'; end if;
+  begin update public.membres set role = 'admin' where uid = y; raise exception 'ECHEC 34 : la synchro change son role'; exception when insufficient_privilege then null; end;
+  x := public.pousser((select jsonb_agg(jsonb_build_object('type', 'joueur', 'data', jsonb_build_object('id', v, 'maj', t, 'nom', 'Intrus'))) from unnest(array['m-essai-synchro', 'bsd-999999999']) v));
+  if jsonb_array_length(x->'refus') <> 2 then raise exception 'ECHEC 43 : la synchro ecrit une fiche hors referentiel'; end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.effectifs where id = e1; if n <> 1 then raise exception 'ECHEC 35 : un recruteur ne voit pas les effectifs'; end if;
+  begin insert into public.effectifs (id, nom) values ('as-00000000-0000-4000-8000-000000000002', 'Intrus'); raise exception 'ECHEC 36 : un recruteur ajoute un effectif'; exception when insufficient_privilege then null; end;
+  update public.effectifs set nom = 'Intrus' where id = e1; get diagnostics n = row_count; if n <> 0 then raise exception 'ECHEC 37 : un recruteur change un effectif'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  update public.effectifs set nom = 'Intrus' where id = e1; get diagnostics n = row_count; if n <> 0 then raise exception 'ECHEC 38 : un administrateur change un effectif'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', l, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.effectifs where id = e1; if n <> 1 then raise exception 'ECHEC 39 : un lecteur ne voit pas les effectifs'; end if;
+
   perform set_config('request.jwt.claims', json_build_object('sub', d, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.effectifs; if n <> 0 then raise exception 'ECHEC 40 : un compte coupe lit les effectifs'; end if;
   select count(*) into n from public.recs; if n <> 0 then raise exception 'ECHEC 7 : un compte coupe lit encore'; end if;
   begin perform public.pousser('[]'); raise exception 'ECHEC 8 : un compte coupe ecrit encore'; exception when insufficient_privilege then null; end;
 
   perform set_config('request.jwt.claims', json_build_object('sub', s, 'role', 'authenticated')::text, true);
   select count(*) into n from public.recs; if n <> 0 then raise exception 'ECHEC 9 : un inconnu connecte lit'; end if;
   select count(*) into n from public.membres; if n <> 0 then raise exception 'ECHEC 10 : un inconnu voit la liste des membres'; end if;
+  select count(*) into n from public.effectifs; if n <> 0 then raise exception 'ECHEC 41 : un inconnu lit les effectifs'; end if;
 
   perform set_config('role', 'anon', true); perform set_config('request.jwt.claims', '{"role":"anon"}', true);
   begin perform 1 from public.recs; raise exception 'ECHEC 11 : lecture sans compte'; exception when insufficient_privilege then null; end;
   begin perform public.pousser('[]'); raise exception 'ECHEC 12 : ecriture sans compte'; exception when insufficient_privilege then null; end;
+  begin perform 1 from public.effectifs; raise exception 'ECHEC 42 : effectifs lisibles sans compte'; exception when insufficient_privilege then null; end;
   if public.reveil() is null then raise exception 'ECHEC 13 : le reveil ne repond pas'; end if;
   begin perform 1 from prive.eveil; raise exception 'ECHEC 14 : le coffre prive est lisible'; exception when insufficient_privilege then null; end;
   perform set_config('role', 'postgres', true);
 end $$;
 rollback;
-select 'Protection verifiee : 24 controles reussis' as resultat;
+select 'Protection verifiee : 43 controles reussis' as resultat;

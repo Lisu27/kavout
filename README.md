@@ -23,7 +23,7 @@ La clé BSD est unique pour la cellule et reste dans le coffre du serveur : pers
 3. **Authentication > Sign In / Providers** : décoche « Allow new users to sign up », laisse seulement Email.
 4. **Authentication > Users > Add user** : ton adresse et ton mot de passe, coche « Auto Confirm User ».
 5. **SQL Editor** : colle `serveur/2-premier-compte.sql`, remplace les deux textes en majuscules, Run. Une ligne doit s'afficher.
-6. **SQL Editor** : colle `serveur/3-verifier.sql`, Run. Il doit répondre « Protection verifiee : 24 controles reussis ». Sinon, n'utilise pas les comptes et montre le message.
+6. **SQL Editor** : colle `serveur/3-verifier.sql`, Run. Il doit répondre « Protection verifiee : 43 controles reussis ». Sinon, n'utilise pas les comptes et montre le message.
 7. **Edge Functions > Deploy a new function > Via Editor** : nom `kavout`, remplace le code par tout `serveur/kavout.ts`, Deploy.
 8. **Edge Functions > Secrets** : nom `BSD_KEY`, valeur : ta clé BSD. C'est le seul endroit où elle est écrite.
 9. **Settings > API Keys** : recopie l'adresse du projet et la « Publishable key » dans `js/config.js` (ces deux-là sont publiques par nature). Jamais la clé `sb_secret_…`.
@@ -36,6 +36,10 @@ Un recruteur ne peut ni modifier ni effacer l'avis d'un autre ; la base garde le
 Compte « lecteur », pour qu'une autre application du club lise le carnet sans jamais pouvoir y écrire (il ne sert pas à ouvrir Kavout) :
 **Authentication > Users > Add user** avec « Auto Confirm User », puis dans **SQL Editor**, en remplaçant l'adresse :
 `insert into public.membres (uid, id, nom, role) select id, 'lecture-externe', 'Lecture externe', 'lecteur' from auth.users where email = 'ADRESSE_DU_COMPTE';`
+
+Compte « synchro », pour la liaison avec app_scout (il ne sert pas à ouvrir Kavout) : même marche, avec son propre mot de passe long, puis
+`insert into public.membres (uid, id, nom, role) select id, 'synchro', 'Synchronisation app_scout', 'synchro' from auth.users where email = 'ADRESSE_DU_COMPTE';`
+Il lit le carnet et les membres, écrit la table privée `effectifs` et les fiches joueurs `as-…`, rien d'autre : ni avis, ni listes, ni effacement, ni relais BSD, ni comptes.
 
 À savoir : l'offre gratuite de Supabase se met en pause si la base reçoit trop peu de demandes pendant 7 jours. Le robot GitHub la réveille tout seul
 plusieurs fois par jour (`robot/reveil.py`), même pendant la trêve. Si une pause arrivait quand même : mail environ une semaine avant, données gardées,
@@ -60,12 +64,23 @@ National 1 : pas de composition publiée. Effectifs indicatifs tirés de la base
 ## Base de joueurs
 
 « Nouvelle fiche joueur » : on choisit le championnat (avec son logo), puis le club, puis le joueur, ou on tape un nom. La fiche se remplit toute seule.
-La base, `data/joueurs.json`, couvre les 15 championnats suivis. Le robot la refait chaque lundi matin (`python3 robot/joueurs.py` à la main).
+
+Avec les comptes, les effectifs viennent d'app_scout (table privée `effectifs` du serveur). Chaque appareil en garde une copie pour le hors ligne, effacée à la
+déconnexion. Ces données ne vont jamais sur GitHub. Un joueur du référentiel a un identifiant `as-…` ; ses anciennes fiches (`bsd-…`, `m-…`) le rejoignent
+toutes seules à la synchronisation (celles d'un autre recruteur : quand un administrateur ouvre Kavout).
+
+Pour les clubs pas encore repris, et sans compte : `data/joueurs.json`, que le robot refait chaque lundi matin (`python3 robot/joueurs.py` à la main).
+Moins de 11 joueurs repris pour un club : ils s'ajoutent à cette liste au lieu de la remplacer.
 - Effectifs : Wikipédia en anglais et en français (CC BY-SA 4.0), seulement s'ils sont de la saison en cours. Numéro, poste, nationalité.
 - Année de naissance, taille, pied et photo : Wikidata et Wikimedia Commons, quand le joueur a sa page. Logos des championnats : TheSportsDB.
 - Limite : pour une partie du National 1, aucun effectif public à jour n'existe en source libre. Ces clubs sont listés,
   avec « Créer une fiche dans ce club ». Les joueurs notés en match ou lus sur une feuille entrent dans la base de la cellule.
 Ce sont des effectifs indicatifs : vérifier les transferts récents.
+
+## Notes et statuts
+
+Deux notes de A+ à D-, facultatives : **niveau** actuel et **potentiel**. Étiquettes : à suivre, bien, blessures, polyvalent, prioritaire, en plus des 27 critères.
+Chaque joueur a un statut d'**observation** et un statut d'**intérêt** (remplaçable dans une liste), vides par défaut. Les anciens avis et qualités restent affichés, sans être convertis.
 
 API-Football reste possible en secours : secret `API_FOOTBALL_KEY` dans Settings > Secrets and variables > Actions. Ses feuilles seraient alors écrites dans le dépôt : relire ses conditions avant.
 
