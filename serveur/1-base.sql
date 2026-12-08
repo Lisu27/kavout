@@ -52,7 +52,7 @@ create policy "carnet de la cellule" on public.recs for select to authenticated
   using ((select prive.role_actif()) is not null);
 
 -- Seule porte d'écriture. La version la plus récente gagne, l'ancienne part dans l'historique.
--- Effacer l'avis d'un autre, une fiche joueur ou un match : administrateur seulement.
+-- Effacer l'avis d'un autre, une fiche joueur ou un match : administrateur seulement, sauf fusion d'un doublon saisi à la main.
 create or replace function public.pousser(p jsonb) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -61,6 +61,7 @@ declare
   v_type text; v_rid text; v_suppr boolean; v_ok boolean;
   pris jsonb := '[]'::jsonb; refus jsonb := '[]'::jsonb;
   ici bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
+  deplace constant text[] := '{id,joueur,de,maj,majPar}';   -- les seuls champs qu'une fusion change dans un avis
 begin
   select m.role, m.id into v_role, v_id from public.membres m where m.uid = auth.uid() and m.actif;
   if v_role is null then raise exception 'acces refuse' using errcode = '42501'; end if;
@@ -70,7 +71,8 @@ begin
     v_type := x->>'type'; v_data := x->'data'; v_rid := v_data->>'id';
     if v_type is null or v_type not in ('joueur', 'obs', 'eval', 'liste', 'feuille', 'match', 'suivi')
        or jsonb_typeof(v_data) is distinct from 'object' or v_rid is null or length(v_rid) not between 1 and 299
-       or jsonb_typeof(v_data->'maj') is distinct from 'number' or pg_column_size(v_data) > 400000 then
+       or jsonb_typeof(v_data->'maj') is distinct from 'number' or pg_column_size(v_data) > 400000
+       or coalesce(jsonb_typeof(v_data->'suppr'), 'boolean') <> 'boolean' then   -- l'appli lit « suppr: 1 » comme un effacement
       raise exception 'element invalide' using errcode = '22023';
     end if;
     v_maj := least(trunc((v_data->>'maj')::numeric), ici + 300000)::bigint;   -- appareil mal réglé : jamais dans le futur
@@ -87,17 +89,20 @@ begin
         if v_suppr then
           -- un regroupement de doublons déplace l'avis (« vers ») : il doit exister à sa nouvelle place
           v_ok := not v_trouve or a.data->>'par' = v_id or coalesce((a.data->>'suppr') = 'true', false)
-            or exists (select 1 from public.recs r where r.type = v_type and r.id = v_data->>'vers' and r.id <> v_rid and coalesce(r.data->>'suppr', '') <> 'true' and r.data->>'de' = v_rid);
+            or exists (select 1 from public.recs r where r.type = v_type and r.id = v_data->>'vers' and r.id <> v_rid and coalesce(r.data->>'suppr', '') <> 'true' and r.data->>'de' = v_rid and r.data - deplace = a.data - deplace);
         elsif v_data->>'par' is distinct from v_id then
           -- écrire au nom d'un autre : seulement pour déplacer un avis qui existe déjà de lui
-          v_ok := exists (select 1 from public.recs r where r.type = v_type and r.id = v_data->>'de' and r.data->>'par' = v_data->>'par'
-            and r.data->>'avis' is not distinct from v_data->>'avis' and r.data->>'qualite' is not distinct from v_data->>'qualite' and r.data->'tags' is not distinct from v_data->'tags' and r.data->>'texte' is not distinct from v_data->>'texte' and r.data->>'synthese' is not distinct from v_data->>'synthese')
+          v_ok := exists (select 1 from public.recs r where r.type = v_type and r.id = v_data->>'de' and r.data - deplace = v_data - deplace)
             and not v_trouve;
         elsif v_trouve and coalesce(a.data->>'suppr', '') <> 'true' and a.data->>'par' is distinct from v_id then v_ok := false;
         end if;
       elsif v_suppr and v_type in ('joueur', 'match') then
         v_ok := not v_trouve or a.data->>'par' = v_id and not exists (select 1 from public.recs r where r.type in ('obs', 'eval') and coalesce(r.data->>'suppr', '') <> 'true' and r.data->>v_type = v_rid and r.data->>'par' is distinct from v_id)
-          or exists (select 1 from public.recs r where r.type = v_type and r.id = v_data->>'vers' and r.id <> v_rid and coalesce(r.data->>'suppr', '') <> 'true');
+          -- fusion d'un joueur saisi à la main (« m-… ») : les avis des autres doivent déjà avoir leur copie
+          or v_type = 'joueur' and v_rid like 'm-%'
+            and exists (select 1 from public.recs r where r.type = v_type and r.id = v_data->>'vers' and r.id <> v_rid and coalesce(r.data->>'suppr', '') <> 'true')
+            and not exists (select 1 from public.recs o where o.type in ('obs', 'eval') and coalesce(o.data->>'suppr', '') <> 'true' and o.data->>'joueur' = v_rid and o.data->>'par' is distinct from v_id
+              and not exists (select 1 from public.recs c where c.type = o.type and c.id <> o.id and c.data->>'de' = o.id and c.data - deplace = o.data - deplace));
       elsif v_suppr and v_type = 'liste' then
         v_ok := not v_trouve or a.data->>'par' is not distinct from v_id;
       end if;

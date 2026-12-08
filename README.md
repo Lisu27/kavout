@@ -23,7 +23,7 @@ La clé BSD est unique pour la cellule et reste dans le coffre du serveur : pers
 3. **Authentication > Sign In / Providers** : décoche « Allow new users to sign up », laisse seulement Email.
 4. **Authentication > Users > Add user** : ton adresse et ton mot de passe, coche « Auto Confirm User ».
 5. **SQL Editor** : colle `serveur/2-premier-compte.sql`, remplace les deux textes en majuscules, Run. Une ligne doit s'afficher.
-6. **SQL Editor** : colle `serveur/3-verifier.sql`, Run. Il doit répondre « Protection verifiee : 14 controles reussis ». Sinon, n'utilise pas les comptes et montre le message.
+6. **SQL Editor** : colle `serveur/3-verifier.sql`, Run. Il doit répondre « Protection verifiee : 21 controles reussis ». Sinon, n'utilise pas les comptes et montre le message.
 7. **Edge Functions > Deploy a new function > Via Editor** : nom `kavout`, remplace le code par tout `serveur/kavout.ts`, Deploy.
 8. **Edge Functions > Secrets** : nom `BSD_KEY`, valeur : ta clé BSD. C'est le seul endroit où elle est écrite.
 9. **Settings > API Keys** : recopie l'adresse du projet et la « Publishable key » dans `js/config.js` (ces deux-là sont publiques par nature). Jamais la clé `sb_secret_…`.
