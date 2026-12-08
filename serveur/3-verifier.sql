@@ -1,7 +1,7 @@
 -- KAVOUT : contrôle de la protection. Colle et Run : tout est annulé à la fin, rien ne reste dans la base.
 begin;
 do $$
-declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; ob jsonb; bil jsonb; m1 bigint;
+declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; ob jsonb; bil jsonb; li jsonb; en jsonb; m1 bigint;
   e1 text := 'as-00000000-0000-4000-8000-000000000001';
   t bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
 begin
@@ -62,7 +62,7 @@ begin
   begin perform public.pousser('[]'); raise exception 'ECHEC 23 : un lecteur ecrit'; exception when insufficient_privilege then null; end;
   select count(*) into n from public.membres; if n <> 1 then raise exception 'ECHEC 24 : un lecteur voit les autres membres'; end if;
 
-  -- Compte « synchro » : lit le carnet et les membres, ecrit les effectifs, les fiches joueurs et les avis, rien d'autre.
+  -- Compte « synchro » : lit le carnet et les membres, ecrit les effectifs, les fiches joueurs, les avis et les listes, rien d'autre.
   perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
   select count(*) into n from public.recs where id = 'm|j|essai-admin'; if n <> 1 then raise exception 'ECHEC 25 : la synchro ne lit pas le carnet'; end if;
   select count(*) into n from public.membres where id like 'essai-%'; if n <> 5 then raise exception 'ECHEC 26 : la synchro ne lit pas les membres'; end if;
@@ -78,8 +78,8 @@ begin
   if jsonb_array_length(x->'pris') <> 1 then raise exception 'ECHEC 31 : la synchro n''ecrit pas une fiche joueur'; end if;
   x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'joueur', 'data', jsonb_build_object('id', e1, 'maj', t + 40, 'suppr', true))));
   if jsonb_array_length(x->'refus') <> 1 then raise exception 'ECHEC 32 : la synchro efface une fiche joueur'; end if;
-  x := public.pousser((select jsonb_agg(jsonb_build_object('type', v, 'data', jsonb_build_object('id', 'essai-synchro-' || v, 'maj', t, 'par', 'essai-synchro'))) from unnest(array['liste', 'match', 'feuille', 'suivi']) v));
-  if jsonb_array_length(x->'refus') <> 4 then raise exception 'ECHEC 33 : la synchro ecrit autre chose qu''une fiche joueur ou un avis'; end if;
+  x := public.pousser((select jsonb_agg(jsonb_build_object('type', v, 'data', jsonb_build_object('id', 'essai-synchro-' || v, 'maj', t, 'par', 'essai-synchro'))) from unnest(array['match', 'feuille', 'suivi']) v));
+  if jsonb_array_length(x->'refus') <> 3 then raise exception 'ECHEC 33 : la synchro ecrit un match, une feuille ou un suivi'; end if;
   begin update public.membres set role = 'admin' where uid = y; raise exception 'ECHEC 34 : la synchro change son role'; exception when insufficient_privilege then null; end;
   x := public.pousser((select jsonb_agg(jsonb_build_object('type', 'joueur', 'data', jsonb_build_object('id', v, 'maj', t, 'nom', 'Intrus'))) from unnest(array['m-essai-synchro', 'bsd-999999999']) v));
   if jsonb_array_length(x->'refus') <> 2 then raise exception 'ECHEC 43 : la synchro ecrit une fiche hors referentiel'; end if;
@@ -107,8 +107,8 @@ begin
   if jsonb_array_length(x->'refus') <> 1 then raise exception 'ECHEC 50 : un avis efface change d''auteur en revenant'; end if;
   x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'obs', 'data', ob || jsonb_build_object('maj', t + 6))));
   if jsonb_array_length(x->'pris') <> 1 then raise exception 'ECHEC 51 : un avis efface ne revient pas pour son auteur'; end if;
-  x := public.pousser((select jsonb_agg(jsonb_build_object('type', k, 'data', jsonb_build_object('id', 'perso-essai', 'maj', t + 50, 'suppr', true))) from unnest(array['liste', 'match', 'feuille', 'suivi']) k));
-  if jsonb_array_length(x->'refus') <> 4 then raise exception 'ECHEC 52 : la synchro efface autre chose qu''un avis'; end if;
+  x := public.pousser((select jsonb_agg(jsonb_build_object('type', k, 'data', jsonb_build_object('id', 'perso-essai', 'maj', t + 50, 'suppr', true))) from unnest(array['match', 'feuille', 'suivi']) k));
+  if jsonb_array_length(x->'refus') <> 3 then raise exception 'ECHEC 52 : la synchro efface un match, une feuille ou un suivi'; end if;
 
   perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
   x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'obs', 'data', ob || jsonb_build_object('maj', t + 7, 'texte', 'repris'))));
@@ -124,6 +124,118 @@ begin
   update public.effectifs set nom = 'Intrus' where id = e1; get diagnostics n = row_count; if n <> 0 then raise exception 'ECHEC 38 : un administrateur change un effectif'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', l, 'role', 'authenticated')::text, true);
   select count(*) into n from public.effectifs where id = e1; if n <> 1 then raise exception 'ECHEC 39 : un lecteur ne voit pas les effectifs'; end if;
+
+  -- Listes : chacun ne voit et n'ecrit que les siennes, administrateurs compris.
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  li := jsonb_build_object('id', 'liste-essai-a', 'maj', t, 'nom', 'Essai A', 'par', 'essai-recruteur', 'membres', jsonb_build_object('essai-recruteur', 'edition'));
+  en := jsonb_build_object('id', 'liste-essai-a|' || e1, 'liste', 'liste-essai-a', 'joueur', e1, 'maj', t, 'note', 'secret');
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li), jsonb_build_object('type', 'entree', 'data', en)));
+  select count(*) into n from public.recs where id = 'liste-essai-a' and data->'membres' = '{"essai-admin": "edition"}' and data->>'par' = 'essai-admin';
+  if jsonb_array_length(x->'pris') <> 2 or n <> 1 then raise exception 'ECHEC 55 : une liste creee n''a pas son auteur pour seul membre'; end if;
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li), jsonb_build_object('type', 'entree', 'data', en)));
+  if jsonb_array_length(x->'pris') <> 2 then raise exception 'ECHEC 56 : un renvoi a l''identique d''une liste est refuse'; end if;
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li || '{"id": "as-essai-intrus"}')));
+  if jsonb_array_length(x->'refus') <> 1 then raise exception 'ECHEC 57 : une personne prend un id reserve a app_scout'; end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.recs where split_part(id, '|', 1) = 'liste-essai-a';
+  if n <> 0 then raise exception 'ECHEC 58 : un recruteur voit la liste d''un autre'; end if;
+  x := public.pousser(jsonb_build_array(
+    jsonb_build_object('type', 'liste', 'data', li || jsonb_build_object('maj', t + 9, 'nom', 'Prise')),
+    jsonb_build_object('type', 'entree', 'data', en || jsonb_build_object('maj', t + 9, 'note', 'pris')),
+    jsonb_build_object('type', 'entree', 'data', jsonb_build_object('id', en->>'id', 'maj', t + 9, 'suppr', true)),
+    jsonb_build_object('type', 'liste', 'data', li || jsonb_build_object('maj', 1)),
+    jsonb_build_object('type', 'entree', 'data', en || jsonb_build_object('maj', 1, 'note', 'x'))));
+  if jsonb_array_length(x->'refus') <> 5 then raise exception 'ECHEC 59 : un recruteur ecrit dans la liste d''un autre'; end if;
+  if x::text like '%secret%' or x::text like '%Essai A%' then raise exception 'ECHEC 60 : un refus montre le contenu d''une liste cachee'; end if;
+
+  -- La synchro partage : lecture pour le recruteur et le lecteur, l'administrateur n'en est pas.
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.recs where split_part(id, '|', 1) = 'liste-essai-a';
+  if n <> 2 then raise exception 'ECHEC 61 : la synchro ne lit pas toutes les listes'; end if;
+  li := jsonb_build_object('id', 'as-essai-liste', 'maj', t, 'nom', 'Essai B', 'echeance', '2027-01-31', 'par', 'u-essai', 'membres', jsonb_build_object('essai-recruteur', 'lecture', 'essai-lecteur', 'lecture', 'u-essai', 'edition'));
+  en := jsonb_build_object('id', 'as-essai-liste|' || e1, 'liste', 'as-essai-liste', 'joueur', e1, 'maj', t, 'interet', '', 'note', '', 'ordre', 0);
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li), jsonb_build_object('type', 'entree', 'data', en)));
+  if jsonb_array_length(x->'pris') <> 2 then raise exception 'ECHEC 62 : la synchro n''ecrit pas une liste et son entree'; end if;
+  x := public.pousser(jsonb_build_array(
+    jsonb_build_object('type', 'liste', 'data', li - 'membres' || jsonb_build_object('maj', t + 1)),
+    jsonb_build_object('type', 'liste', 'data', li || jsonb_build_object('maj', t + 1, 'membres', jsonb_build_object('essai-recruteur', 'tout'))),
+    jsonb_build_object('type', 'entree', 'data', en || jsonb_build_object('id', 'as-essai-liste|autre', 'maj', t + 1)),
+    jsonb_build_object('type', 'entree', 'data', en || jsonb_build_object('id', 'as-inconnue|' || e1, 'liste', 'as-inconnue'))));
+  if jsonb_array_length(x->'refus') <> 4 then raise exception 'ECHEC 63 : la synchro ecrit une liste ou une entree mal formee'; end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.recs where split_part(id, '|', 1) = 'as-essai-liste';
+  if n <> 0 then raise exception 'ECHEC 64 : un administrateur voit une liste dont il n''est pas membre'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', l, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.recs where type in ('liste', 'entree');
+  if n <> 2 then raise exception 'ECHEC 65 : un lecteur ne voit pas exactement les listes dont il est membre'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.recs where split_part(id, '|', 1) = 'as-essai-liste';
+  if n <> 2 then raise exception 'ECHEC 66 : un membre en lecture ne voit pas la liste'; end if;
+  x := public.pousser(jsonb_build_array(
+    jsonb_build_object('type', 'liste', 'data', li || jsonb_build_object('maj', t + 2)),
+    jsonb_build_object('type', 'entree', 'data', en || jsonb_build_object('maj', t + 2, 'note', 'moi')),
+    jsonb_build_object('type', 'entree', 'data', jsonb_build_object('id', en->>'id', 'maj', t + 2, 'suppr', true))));
+  if jsonb_array_length(x->'refus') <> 3 then raise exception 'ECHEC 67 : un membre en lecture ecrit'; end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  li := li || jsonb_build_object('maj', t + 3, 'membres', jsonb_build_object('essai-recruteur', 'edition', 'u-essai', 'edition'));
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li)));
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  x := public.pousser(jsonb_build_array(
+    jsonb_build_object('type', 'entree', 'data', en || jsonb_build_object('maj', t + 4, 'note', 'moi')),
+    jsonb_build_object('type', 'liste', 'data', li || jsonb_build_object('maj', t + 4, 'nom', 'Renommee', 'par', 'essai-recruteur', 'membres', jsonb_build_object('essai-recruteur', 'edition', 'essai-admin', 'edition')))));
+  select count(*) into n from public.recs where id = 'as-essai-liste' and data->>'nom' = 'Renommee' and data->>'par' = 'u-essai' and data->'membres' = li->'membres';
+  if jsonb_array_length(x->'pris') <> 2 or n <> 1 then raise exception 'ECHEC 68 : un editeur ne peut pas ecrire, ou change les membres'; end if;
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', jsonb_build_object('id', 'as-essai-liste', 'maj', t + 5, 'suppr', true))));
+  if jsonb_array_length(x->'refus') <> 1 then raise exception 'ECHEC 69 : un editeur efface la liste d''un autre'; end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li || jsonb_build_object('maj', t + 6, 'membres', jsonb_build_object('u-essai', 'edition')))));
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.recs where split_part(id, '|', 1) = 'as-essai-liste';
+  if n <> 0 then raise exception 'ECHEC 70 : une personne retiree voit encore la liste'; end if;
+
+  -- Ancien format « items » : un appareil pas a jour envoie la liste entiere, le serveur en fait des entrees.
+  li := jsonb_build_object('id', 'liste-essai-v', 'maj', t, 'nom', 'Ancienne', 'besoin', 'Ailier', 'echeance', 'Mercato', 'par', 'essai-recruteur',
+    'items', jsonb_build_array(jsonb_build_object('joueur', 'm-un', 'note', 'a', 'statut', 'Contact pris'), jsonb_build_object('joueur', 'm-deux', 'note', '', 'statut', 'Identifié')));
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li)));
+  select count(*) into n from public.recs where split_part(id, '|', 1) = 'liste-essai-v' and (
+    id = 'liste-essai-v' and data->'items' = '[]' and data->>'besoin' = 'Ailier · Mercato' and data->>'echeance' = ''
+    or id = 'liste-essai-v|m-un' and data->>'interet' = 'in_contact' and data->>'note' = 'a' and data->>'ordre' = '0'
+    or id = 'liste-essai-v|m-deux' and data->>'interet' = '' and data->>'statut' = 'Identifié' and data->>'ordre' = '1');
+  if jsonb_array_length(x->'pris') <> 1 or n <> 3 then raise exception 'ECHEC 71 : l''ancien format n''est pas repris'; end if;
+  -- Entre-temps, une note change et un joueur est retire ; l'ancien appareil renvoie tout avec un seul ajout.
+  x := public.pousser(jsonb_build_array(
+    jsonb_build_object('type', 'entree', 'data', (select data from public.recs where id = 'liste-essai-v|m-un') || jsonb_build_object('maj', t + 1, 'note', 'revue')),
+    jsonb_build_object('type', 'entree', 'data', jsonb_build_object('id', 'liste-essai-v|m-deux', 'maj', t + 1, 'suppr', true))));
+  li := li || jsonb_build_object('maj', t + 2, 'items', li->'items' || jsonb_build_array(jsonb_build_object('joueur', 'm-trois', 'note', 'c')));
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li)));
+  select count(*) into n from public.recs where split_part(id, '|', 1) = 'liste-essai-v' and (
+    id = 'liste-essai-v|m-un' and data->>'note' = 'revue' or id = 'liste-essai-v|m-deux' and data->>'suppr' = 'true' or id = 'liste-essai-v|m-trois' and data->>'note' = 'c');
+  if n <> 3 then raise exception 'ECHEC 72 : un ancien appareil ecrase une saisie plus recente ou fait revenir un joueur retire'; end if;
+  -- La liste a change depuis : l'envoi est en retard, mais ce que l'appareil a ecrit n'est pas perdu.
+  li := li || jsonb_build_object('maj', t + 3, 'items', jsonb_build_array(jsonb_build_object('joueur', 'm-un', 'note', 'du stade'), jsonb_build_object('joueur', 'm-quatre', 'note', 'd')));
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', jsonb_build_object('id', 'liste-essai-v', 'maj', t + 4, 'nom', 'Nouvelle'))));
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', li)));
+  select count(*) into n from public.recs where split_part(id, '|', 1) = 'liste-essai-v' and (
+    id = 'liste-essai-v' and data->>'nom' = 'Nouvelle' or id = 'liste-essai-v|m-un' and data->>'note' = 'du stade' or id = 'liste-essai-v|m-quatre');
+  if jsonb_array_length(x->'refus') <> 1 or n <> 3 then raise exception 'ECHEC 73 : un envoi en retard perd les saisies de l''appareil'; end if;
+
+  -- Effacement : les membres restent, pour le recevoir ; la liste ne revient pas.
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', jsonb_build_object('id', 'liste-essai-v', 'maj', t + 5, 'suppr', true))));
+  select count(*) into n from public.recs where id = 'liste-essai-v' and data->>'suppr' = 'true';
+  if jsonb_array_length(x->'pris') <> 1 or n <> 1 then raise exception 'ECHEC 74 : l''auteur n''efface pas sa liste, ou ne voit plus l''effacement'; end if;
+  x := public.pousser(jsonb_build_array(
+    jsonb_build_object('type', 'liste', 'data', li || jsonb_build_object('maj', t + 6)),
+    jsonb_build_object('type', 'entree', 'data', jsonb_build_object('id', 'liste-essai-v|m-cinq', 'liste', 'liste-essai-v', 'joueur', 'm-cinq', 'maj', t + 6))));
+  select count(*) into n from public.recs where id = 'liste-essai-v|m-cinq';
+  if jsonb_array_length(x->'refus') <> 2 or n <> 0 then raise exception 'ECHEC 75 : une liste effacee revient ou se remplit'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', jsonb_build_object('id', 'as-essai-liste', 'maj', t + 7, 'suppr', true))));
+  select count(*) into n from public.recs where id = 'as-essai-liste' and data->>'suppr' = 'true' and data->'membres' = '{"u-essai": "edition"}';
+  if jsonb_array_length(x->'pris') <> 1 or n <> 1 then raise exception 'ECHEC 76 : la synchro n''efface pas une liste'; end if;
 
   perform set_config('request.jwt.claims', json_build_object('sub', d, 'role', 'authenticated')::text, true);
   select count(*) into n from public.effectifs; if n <> 0 then raise exception 'ECHEC 40 : un compte coupe lit les effectifs'; end if;
@@ -144,4 +256,4 @@ begin
   perform set_config('role', 'postgres', true);
 end $$;
 rollback;
-select 'Protection verifiee : 54 controles reussis' as resultat;
+select 'Protection verifiee : 76 controles reussis' as resultat;

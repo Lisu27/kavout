@@ -52,7 +52,7 @@ const occupe = () => !!globalThis.document && (document.getElementById('panneau'
 export function reunir(admin, moi) {
   if (!alias.size || occupe()) return 0;
   const avis = [...S.tous('obs'), ...S.tous('eval')];
-  const vus = new Set([...S.tous('joueur').map(j => j.id), ...avis.map(x => x.joueur), ...S.tous('liste').flatMap(l => (l.items || []).map(i => i.joueur)),
+  const vus = new Set([...S.tous('joueur').map(j => j.id), ...avis.map(x => x.joueur), ...S.tous('entree').filter(x => S.peutEcrire(S.lire('liste', x.liste))).map(x => x.joueur),
     ...S.tous('feuille').flatMap(f => ['dom', 'ext'].flatMap(c => (f[c]?.joueurs || []).map(j => j.id)))]);
   let n = 0;
   for (const id of vus) {
