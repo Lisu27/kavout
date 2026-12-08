@@ -17,7 +17,7 @@ async function qui(req: Request): Promise<Membre | null> {
   const a = vus.get(jeton); if (a && Date.now() - a.t < 30000) return a.m;
   const { data, error } = await maitre.auth.getUser(jeton); if (error || !data.user) return null;
   const { data: m } = await maitre.from('membres').select('uid,id,nom,role,actif').eq('uid', data.user.id).maybeSingle();
-  if (!m || !m.actif) return null;
+  if (!m || !m.actif || m.role === 'lecteur') return null;   // un lecteur ne lit que la base : ni relais, ni comptes
   if (vus.size > 200) vus.clear();
   vus.set(jeton, { t: Date.now(), m }); return m;
 }

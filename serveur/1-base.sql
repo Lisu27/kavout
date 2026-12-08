@@ -9,11 +9,14 @@ create table if not exists public.membres (
   id text not null unique check (id ~ '^[a-z0-9-]{1,60}$'),
   nom text not null check (length(nom) between 2 and 60),
   email text,
-  role text not null default 'recruteur' check (role in ('admin', 'recruteur')),
+  role text not null default 'recruteur',
   actif boolean not null default true,
   doit_changer boolean not null default false,
   cree timestamptz not null default now()
 );
+-- Posée à part pour que relancer ce fichier mette aussi à jour une table existante. « lecteur » : lit le carnet, n'écrit jamais.
+alter table public.membres drop constraint if exists membres_role_check;
+alter table public.membres add constraint membres_role_check check (role in ('admin', 'recruteur', 'lecteur'));
 create table if not exists public.recs (
   type text not null, id text not null,
   maj bigint not null, data jsonb not null,
@@ -46,7 +49,7 @@ grant select on public.recs to service_role;
 
 drop policy if exists "membres actifs" on public.membres;
 create policy "membres actifs" on public.membres for select to authenticated
-  using (uid = (select auth.uid()) or (select prive.role_actif()) is not null);
+  using (uid = (select auth.uid()) or (select prive.role_actif()) in ('admin', 'recruteur'));
 drop policy if exists "carnet de la cellule" on public.recs;
 create policy "carnet de la cellule" on public.recs for select to authenticated
   using ((select prive.role_actif()) is not null);
@@ -64,7 +67,7 @@ declare
   deplace constant text[] := '{id,joueur,de,maj,majPar}';   -- les seuls champs qu'une fusion change dans un avis
 begin
   select m.role, m.id into v_role, v_id from public.membres m where m.uid = auth.uid() and m.actif;
-  if v_role is null then raise exception 'acces refuse' using errcode = '42501'; end if;
+  if v_role is null or v_role not in ('admin', 'recruteur') then raise exception 'acces refuse' using errcode = '42501'; end if;
   if jsonb_typeof(p) is distinct from 'array' or jsonb_array_length(p) > 300 then raise exception 'envoi invalide' using errcode = '22023'; end if;
   perform pg_advisory_xact_lock(7203511);   -- un envoi à la fois : « seq » suit l'ordre réel
   for x in select * from jsonb_array_elements(p) loop
