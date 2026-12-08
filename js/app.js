@@ -437,7 +437,7 @@ function pageListes() {
 function pageListe(id) {
   const l = S.lire('liste', id); if (!l) return vide('Liste introuvable.');
   const ecrit = S.peutEcrire(l), non = ecrit ? '' : 'disabled', x = entreesDe(id);
-  return entete(ecrit ? 'Liste de recrutement' : 'Liste de recrutement, en lecture seule', e(l.nom), `<button class="b" data-a="imprimer">Imprimer</button>${ecrit ? '<button class="b rouge" data-a="listeAjout">Ajouter un joueur</button>' : ''}`)
+  return entete(ecrit ? 'Liste de recrutement' : 'Liste de recrutement, en lecture seule', e(l.nom), `<button class="b" data-a="imprimer">Imprimer</button>${S.peutPartager(l) ? '<button class="b" data-a="partagerListe">Partager</button>' : ''}${ecrit ? '<button class="b rouge" data-a="listeAjout">Ajouter un joueur</button>' : ''}`)
   + `<div class="carte champs nimp"><label class="large">Nom de la liste<input value="${e(l.nom)}" data-c="lInfo" data-v="nom" ${non}></label><label>Poste recherché<input value="${e(l.besoin)}" data-c="lInfo" data-v="besoin" ${non}></label><label>Échéance<input type="date" value="${e(l.echeance)}" data-c="lInfo" data-v="echeance" ${non}></label></div>
   ${x.length ? `<ol class="rang">${x.map((i, k) => { const jid = S.suivre(i.joueur), j = S.lire('joueur', jid) || { nom: 'Joueur' }; return `<li class="carte"><span class="pos">${k + 1}</span><div class="rg">${photo({ ...j, id: jid })}<a href="${lien('joueur', jid)}"><b>${e(j.nom)}</b><small>${[POSTES[j.poste], j.club].filter(Boolean).map(e).join(' · ')}</small></a></div><div class="rq"><span>${OBSERVATION[observationDe({ ...j, id: jid })] || ''}</span></div>${pastille(courant(jid), '<span class="gris">Sans note</span>')}
     <select data-c="lItem" data-v="interet|${e(i.id)}" aria-label="Intérêt dans cette liste" ${non}>${options(INTERET, i.interet, `Comme le joueur : ${INTERET[interetDe(j)] || '–'}`)}</select><input value="${e(i.note)}" data-c="lItem" data-v="note|${e(i.id)}" placeholder="Remarque" aria-label="Remarque" ${non}>${ecrit ? `<span class="nimp actions"><button class="lien" data-a="lMonter" data-v="${k}" ${k ? '' : 'disabled'}>Monter</button><button class="lien" data-a="lRetirer" data-v="${e(i.id)}">Retirer</button></span>` : ''}</li>`; }).join('')}</ol>` : vide(ecrit ? 'Liste vide : ajoute un joueur ici, depuis sa fiche ou depuis un match.' : 'Liste vide.')}
@@ -602,6 +602,20 @@ const A = {
   ajoutListe: jid => { if (etat.pan) retenir(etat.pan.mid, jid); const l = S.tous('liste').filter(S.peutEcrire).sort(recent); demander('Ajouter à une liste', `${l.length ? `<label>Liste<select name="liste">${options(Object.fromEntries(l.map(x => [x.id, x.nom])), l[0].id, 'Nouvelle liste')}</select></label>` : ''}<label>${l.length ? 'Ou nouvelle liste' : 'Nom de la liste'}<input name="nom" ${l.length ? '' : 'required'}></label>`, d => { let id = d.liste; if (d.nom.trim()) id = creerListe({ nom: d.nom.trim() }); if (!id) { toast('Choisis une liste ou donne un nom.'); return false; } ajouterListe(id, jid); }, 'Ajouter'); },
   lMonter: v => { const x = entreesDe(mid()), k = +v; if (!x[k - 1]) return; [x[k - 1], x[k]] = [x[k], x[k - 1]]; x.forEach((i, n) => i.ordre !== n && S.poser('entree', i.id, { ordre: n })); rendre(); },
   lRetirer: v => { S.retirer('entree', v); rendre(); },
+  partagerListe: async () => {
+    const id = mid(); if (!K.equipe.length) await K.chargerEquipe();
+    if (!K.equipe.length) return toast('Réseau nécessaire pour partager.');
+    const l = S.lire('liste', id); if (!S.peutPartager(l)) return;
+    const qui = K.equipe.filter(m => m.actif && m.id !== l.par && (m.role === 'recruteur' || m.role === 'lecteur')).sort((a, b) => a.nom.localeCompare(b.nom));
+    const montre = Object.fromEntries(qui.map(m => [m.id, (m.role === 'lecteur' && l.membres?.[m.id] ? 'lecture' : l.membres?.[m.id]) || '']));
+    demander('Partager la liste', `<p class="aide">Les administrateurs voient toutes les listes.</p>${qui.map(m => `<label>${e(m.nom)}<select name="${e(m.id)}">${options(m.role === 'lecteur' ? { lecture: 'Lecture' } : { lecture: 'Lecture', edition: 'Édition' }, montre[m.id], "Pas d'accès")}</select></label>`).join('') || '<p>Aucun autre compte à qui la partager.</p>'}`, d => {
+      // Seuls les choix modifiés partent : ce qui a changé ailleurs pendant ce temps reste.
+      const maintenant = S.lire('liste', id), choix = qui.filter(m => d[m.id] !== montre[m.id]); if (!maintenant || !choix.length) return;
+      const membres = { ...maintenant.membres }, partage = { ...maintenant.partage };
+      for (const m of choix) { partage[m.id] = d[m.id] || null; if (d[m.id]) membres[m.id] = d[m.id]; else delete membres[m.id]; }
+      S.poser('liste', id, { membres, partage }); toast('Partage enregistré');
+    });
+  },
   supprimerListe: () => { if (confirm('Supprimer cette liste ? Les fiches joueurs restent.')) { S.retirer('liste', mid()); location.hash = '#/listes'; } },
   exporter: () => partager(`kavout-${S.slug(S.moi().nom)}-${cleJour(new Date())}.json`, JSON.stringify(S.exporter()), 'application/json'),
   installer: async () => { if (!invite) return; invite.prompt(); await invite.userChoice; invite = null; rendre(); },

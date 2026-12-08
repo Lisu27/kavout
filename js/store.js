@@ -41,7 +41,9 @@ export const brut = (t, id) => db.recs[t][id];
 /** L'id actuel d'un joueur dont la fiche en a rejoint une autre. */
 export function suivre(id) { for (let n = 0; n < 5 && db.recs.joueur[id]?.suppr && db.recs.joueur[id].vers; n++) id = db.recs.joueur[id].vers; return id; }
 /** Droit d'écrire dans une liste. Sans compte : tout. Avec compte, le serveur tranche ; ceci évite de proposer ce qu'il refusera. */
-export const peutEcrire = l => !!l && (!profil?.uid || (profil.role !== 'lecteur' && (!l.membres || l.membres[profil.id] === 'edition')));
+export const peutEcrire = l => !!l && (!profil?.uid || (profil.role !== 'lecteur' && (profil.role === 'admin' || l.par === profil.id || !l.membres || l.membres[profil.id] === 'edition')));
+/** Choisir avec qui la partager : son propriétaire et les administrateurs. */
+export const peutPartager = l => !!l && !!profil?.uid && profil.role !== 'lecteur' && (profil.role === 'admin' || l.par === profil.id);
 /** Ancien format « liste.items » : affiché tout de suite. « repris » n'est pas envoyé : avec un compte, c'est le serveur qui reprend
     les items de la liste envoyée, sans écraser ce que les autres ont fait depuis. */
 function reprendre() {

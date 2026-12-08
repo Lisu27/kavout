@@ -122,6 +122,14 @@ async function tour() {
         if (!r.ok) throw new Error('serveur ' + r.status);
         const d = await json(r), envoye = new Map(copies.map(x => [k(x.type, x.data.id), x.data.maj]));
         for (const x of d.pris || []) { const c = k(x.type, x.id); sync.vus[c] = x.maj; for (const [t, q] of lot) if (t === x.type && q.id === x.id && q.maj === envoye.get(c) && q.maj !== x.maj) S.dater(t, q.id, x.maj); }
+        // Liste prise : relue au prochain tour, car le serveur tranche « membres ». Les changements de partage appliqués ne se rejouent pas.
+        for (const { type, data } of copies) if (type === 'liste' && (d.pris || []).some(x => x.type === type && x.id === data.id)) {
+          sync.listes = sync.listes?.filter(i => i !== data.id);
+          const r = S.brut(type, data.id); if (!data.partage || !r?.partage) continue;
+          for (const [m, v] of Object.entries(data.partage)) if (r.partage[m] === v) delete r.partage[m];
+          if (!Object.keys(r.partage).length) delete r.partage;
+          recus++;
+        }
         for (const x of d.refus || []) { const id = x.data?.id || x.id; refuses++; S.imposer(x.type, id, x.data); if (x.data) sync.vus[k(x.type, id)] = x.data.maj; recus++; }
       }
     };

@@ -51,17 +51,17 @@ grant select on public.recs to service_role;
 drop policy if exists "membres actifs" on public.membres;
 create policy "membres actifs" on public.membres for select to authenticated
   using (uid = (select auth.uid()) or (select prive.role_actif()) in ('admin', 'recruteur', 'synchro'));
--- Une liste n'est lue que par les personnes de son « membres » (administrateurs compris) et par « synchro ».
+-- Une liste n'est lue que par son propriétaire (« par »), les personnes de son « membres », les administrateurs et « synchro ».
 -- Ses entrées, « <liste>|<joueur> », la suivent.
 create or replace function prive.mes_listes() returns setof text
 language sql stable security definer set search_path = ''
-as $$ select r.id from public.recs r join public.membres m on m.uid = auth.uid() and m.actif where r.type = 'liste' and r.data->'membres' ? m.id $$;
+as $$ select r.id from public.recs r join public.membres m on m.uid = auth.uid() and m.actif where r.type = 'liste' and (r.data->>'par' = m.id or r.data->'membres' ? m.id) $$;
 revoke all on function prive.mes_listes() from public, anon;
 grant execute on function prive.mes_listes() to authenticated;
 drop policy if exists "carnet de la cellule" on public.recs;
 create policy "carnet de la cellule" on public.recs for select to authenticated
   using ((select prive.role_actif()) is not null
-    and (type not in ('liste', 'entree') or (select prive.role_actif()) = 'synchro' or split_part(id, '|', 1) in (select prive.mes_listes())));
+    and (type not in ('liste', 'entree') or (select prive.role_actif()) in ('admin', 'synchro') or split_part(id, '|', 1) in (select prive.mes_listes())));
 
 -- Effectifs venus d'app_scout (privés : jamais dans le dépôt public). Un joueur parti n'est pas effacé, il passe « retire ».
 create table if not exists public.effectifs (
@@ -178,14 +178,15 @@ end $$;
 
 -- Seule porte d'écriture du carnet. La version la plus récente gagne, l'ancienne part dans l'historique.
 -- Effacer l'avis d'un autre, une fiche joueur ou un match : administrateur seulement, sauf fusion d'un doublon saisi à la main.
--- Listes et entrées : écrites avec le droit « edition » de la liste (administrateurs compris). Seule « synchro » change « membres ».
+-- Listes et entrées : écrites par le propriétaire, les membres en « edition » et les administrateurs.
+-- Partage (« membres ») : changé par le propriétaire, un administrateur ou « synchro ». « par » : par « synchro » seule.
 create or replace function public.pousser(p jsonb) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
   v_role text; v_id text; x jsonb; a public.recs%rowtype; v_trouve boolean; v_maj bigint; v_data jsonb;
   v_type text; v_rid text; v_suppr boolean; v_ok boolean;
-  v_liste jsonb; v_lid text; v_joueur text; v_droit text; v_vu boolean; v_efface boolean;
+  v_liste jsonb; v_lid text; v_joueur text; v_droit text; v_vu boolean; v_efface boolean; v_par text; v_membres jsonb;
   pris jsonb := '[]'::jsonb; refus jsonb := '[]'::jsonb;
   ici bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
   deplace constant text[] := '{id,joueur,de,maj,majPar}';   -- les seuls champs qu'une fusion change dans un avis
@@ -210,17 +211,26 @@ begin
       v_lid := split_part(v_rid, '|', 1);
       if v_type = 'liste' then v_liste := a.data;
       else select r.data into v_liste from public.recs r where r.type = 'liste' and r.id = v_lid; end if;
-      v_droit := v_liste->'membres'->>v_id;
+      v_droit := case when v_role = 'admin' or v_liste->>'par' = v_id then 'edition' else v_liste->'membres'->>v_id end;
       v_efface := coalesce(v_liste->>'suppr', '') = 'true';
       v_vu := v_role = 'synchro' or v_droit is not null;
       if v_type = 'liste' then
-        -- Une personne ne choisit ni les membres ni l'auteur ; un effacement garde les membres, pour qu'ils le reçoivent.
+        -- L'appareil n'envoie jamais « membres » entier mais ses seuls changements (« partage », null = retiré) :
+        -- ainsi une copie en retard ne rend pas un accès retiré ailleurs. Un effacement garde les membres, pour qu'ils le reçoivent.
         if v_role <> 'synchro' then
-          v_data := v_data || case when v_trouve then jsonb_strip_nulls(jsonb_build_object('membres', a.data->'membres', 'par', a.data->'par'))
-            else jsonb_build_object('membres', jsonb_build_object(v_id, 'edition'), 'par', v_id) end;
-        elsif v_suppr and v_trouve and not v_data ? 'membres' then
-          v_data := v_data || jsonb_strip_nulls(jsonb_build_object('membres', a.data->'membres', 'par', a.data->'par'));
+          v_par := case when v_trouve then a.data->>'par' else v_id end;
+          v_membres := case when v_trouve then a.data->'membres' else jsonb_build_object(v_id, 'edition') end;
+          if (v_role = 'admin' or v_par = v_id) and jsonb_typeof(v_data->'partage') = 'object' then
+            select jsonb_strip_nulls(coalesce(v_membres, '{}') || coalesce(jsonb_object_agg(d.key, d.value), '{}')) into v_membres
+              from jsonb_each_text(v_data->'partage') d
+              where d.key is distinct from v_par and (d.value is null
+                or d.value in ('lecture', 'edition') and exists (select 1 from public.membres m where m.id = d.key and m.role <> 'synchro'));
+          end if;
+          v_data := v_data - 'membres' - 'par' || jsonb_strip_nulls(jsonb_build_object('membres', v_membres, 'par', v_par));
+        elsif v_suppr and v_trouve then
+          v_data := jsonb_strip_nulls(jsonb_build_object('membres', a.data->'membres', 'par', a.data->'par')) || v_data;
         end if;
+        v_data := v_data - 'partage';
         if v_role = 'synchro' then
           v_ok := position('|' in v_rid) = 0 and (v_suppr or case when jsonb_typeof(v_data->'membres') = 'object'
             then not exists (select 1 from jsonb_each_text(v_data->'membres') m where m.value is null or m.value not in ('lecture', 'edition')) else false end);
@@ -240,7 +250,7 @@ begin
         v_ok := v_joueur <> '' and position('|' in v_joueur) = 0
           and (v_suppr or coalesce(v_data->>'liste' = v_lid and v_data->>'joueur' = v_joueur, false))
           and case when v_role = 'synchro' then v_suppr or v_liste is not null and not v_efface
-              else v_droit = 'edition' and not v_efface end;
+              else v_liste is not null and v_droit = 'edition' and not v_efface end;
       end if;
     end if;
     if v_trouve and a.maj >= v_maj then
