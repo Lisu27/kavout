@@ -23,7 +23,7 @@ La clé BSD est unique pour la cellule et reste dans le coffre du serveur : pers
 3. **Authentication > Sign In / Providers** : décoche « Allow new users to sign up », laisse seulement Email.
 4. **Authentication > Users > Add user** : ton adresse et ton mot de passe, coche « Auto Confirm User ».
 5. **SQL Editor** : colle `serveur/2-premier-compte.sql`, remplace les deux textes en majuscules, Run. Une ligne doit s'afficher.
-6. **SQL Editor** : colle `serveur/3-verifier.sql`, Run. Il doit répondre « Protection verifiee : 43 controles reussis ». Sinon, n'utilise pas les comptes et montre le message.
+6. **SQL Editor** : colle `serveur/3-verifier.sql`, Run. Il doit répondre « Protection verifiee : 54 controles reussis ». Sinon, n'utilise pas les comptes et montre le message.
 7. **Edge Functions > Deploy a new function > Via Editor** : nom `kavout`, remplace le code par tout `serveur/kavout.ts`, Deploy.
 8. **Edge Functions > Secrets** : nom `BSD_KEY`, valeur : ta clé BSD. C'est le seul endroit où elle est écrite.
 9. **Settings > API Keys** : recopie l'adresse du projet et la « Publishable key » dans `js/config.js` (ces deux-là sont publiques par nature). Jamais la clé `sb_secret_…`.
@@ -39,7 +39,7 @@ Compte « lecteur », pour qu'une autre application du club lise le carnet sans 
 
 Compte « synchro », pour la liaison avec app_scout (il ne sert pas à ouvrir Kavout) : même marche, avec son propre mot de passe long, puis
 `insert into public.membres (uid, id, nom, role) select id, 'synchro', 'Synchronisation app_scout', 'synchro' from auth.users where email = 'ADRESSE_DU_COMPTE';`
-Il lit le carnet et les membres, écrit la table privée `effectifs` et les fiches joueurs `as-…`, rien d'autre : ni avis, ni listes, ni effacement, ni relais BSD, ni comptes.
+Il lit le carnet et les membres, écrit la table privée `effectifs`, les fiches joueurs `as-…` (sans les effacer) et les avis (création, correction, effacement, sans jamais changer leur auteur). Rien d'autre : ni listes, ni matchs, ni relais BSD, ni comptes.
 
 À savoir : l'offre gratuite de Supabase se met en pause si la base reçoit trop peu de demandes pendant 7 jours. Le robot GitHub la réveille tout seul
 plusieurs fois par jour (`robot/reveil.py`), même pendant la trêve. Si une pause arrivait quand même : mail environ une semaine avant, données gardées,
