@@ -15,7 +15,7 @@ create table if not exists public.membres (
   cree timestamptz not null default now()
 );
 -- Posée à part pour que relancer ce fichier mette aussi à jour une table existante. « lecteur » : lit le carnet, n'écrit jamais.
--- « synchro » : le service de liaison avec app_scout. Lit le carnet, écrit les effectifs et les fiches joueurs, rien d'autre.
+-- « synchro » : le service de liaison avec app_scout. Lit le carnet, écrit les effectifs, les fiches joueurs et les avis, rien d'autre.
 alter table public.membres drop constraint if exists membres_role_check;
 alter table public.membres add constraint membres_role_check check (role in ('admin', 'recruteur', 'lecteur', 'synchro'));
 create table if not exists public.recs (
@@ -123,7 +123,12 @@ begin
     end if;
     v_ok := true;
     if v_role = 'synchro' then
-      v_ok := v_type = 'joueur' and v_rid like 'as-%' and not v_suppr;   -- les fiches du référentiel seulement, jamais d'effacement
+      -- Les fiches du référentiel (jamais effacées) et les avis. L'id d'un avis porte son auteur : même effacé puis réécrit, il ne change pas d'auteur.
+      v_ok := v_type = 'joueur' and v_rid like 'as-%' and not v_suppr
+        or v_type in ('obs', 'eval')
+          and (not v_trouve or coalesce(a.data->>'suppr', '') = 'true' or a.data->>'par' = coalesce(v_data->>'par', case when v_suppr then a.data->>'par' end))
+          and (v_suppr or v_data->>'par' ~ '^[a-z0-9-]{1,60}$'
+            and v_rid = case v_type when 'obs' then (v_data->>'match') || '|' else '' end || (v_data->>'joueur') || '|' || (v_data->>'par'));
     elsif v_role <> 'admin' then
       if v_type in ('obs', 'eval', 'suivi') then
         if v_suppr then
