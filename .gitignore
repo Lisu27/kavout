@@ -1,10 +1,22 @@
 __pycache__/
 .DS_Store
-.claude/
+# Claude Code : les règles (CLAUDE.md, .claude/rules, hooks, settings.json) sont versionnées ; le reste est local
+.claude/settings.local.json
+.claude/worktrees/
 # Secrets
 .env*
+.mcp.json
 # Les carnets et exports des recruteurs ne doivent jamais partir sur GitHub
 kavout-*
+# Exports et sauvegardes de la base (données personnelles) : seuls les fichiers de serveur/ sont versionnés
+*.sql
+!serveur/*.sql
+*.dump
+*.backup
+*.sql.gz
+sauvegardes/
+supabase/.temp/
+supabase/.branches/
 
 # Dossiers de travail locaux, jamais publiés
 /_local/
