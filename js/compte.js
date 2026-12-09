@@ -192,6 +192,16 @@ export async function gerer(corps) {
   try { const r = await avecJeton('/functions/v1/kavout', { methode: 'POST', corps }); const d = await json(r).catch(() => ({})); return r.ok ? '' : d.erreur || 'Le serveur a refusé.'; }
   catch (_) { return 'Pas de réseau, ou fonction « kavout » pas encore installée sur le serveur.'; }
 }
+/** Bouton « Synchroniser » : demande au service d'app_scout d'envoyer tout de suite (admin et recruteur). Renvoie le message à afficher. */
+export const peutDemanderSynchro = () => connecte() && ['admin', 'recruteur'].includes(ses.membre.role);
+export async function demanderSynchro() {
+  try {
+    const r = await avecJeton('/rest/v1/rpc/demander_synchro', { methode: 'POST', corps: {} });
+    if (r.status === 404) return 'Pas encore disponible : le serveur n\'est pas à jour.';
+    if (!r.ok) return 'Le serveur a refusé la demande.';
+    return (await json(r)).deja ? 'Déjà demandé, envoi dans la minute' : 'Demandé, envoi dans la minute';
+  } catch (_) { return 'Pas de réseau : réessaie plus tard.'; }
+}
 export async function verifierRelais() { const r = await relais('/api/v2/leagues/?limit=200'); return r.status; }
 /** Mot de passe de départ lisible, donné une fois à la personne, qui doit le changer. */
 export function passeDepart() { const a = 'abcdefghjkmnpqrstuvwxyz23456789', n = crypto.getRandomValues(new Uint32Array(15)); return [...n].map((x, i) => a[x % a.length] + (i % 5 === 4 && i < 14 ? '-' : '')).join(''); }

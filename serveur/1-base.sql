@@ -331,4 +331,47 @@ begin
 end $$;
 revoke all on function public.reveil() from public;
 grant execute on function public.reveil() to anon, authenticated;
+
+-- Bouton « Synchroniser » : une seule ligne. « demandee » monte à chaque clic d'un admin ou d'un recruteur ; le service d'app_scout
+-- lit le numéro, envoie, puis acquitte CE numéro : un clic arrivé pendant l'envoi reste en attente. Aucun droit direct sur la table.
+create table if not exists prive.demande_synchro (
+  un boolean primary key default true check (un),
+  demandee bigint not null default 0, faite bigint not null default 0, quand timestamptz, par uuid
+);
+alter table prive.demande_synchro enable row level security;
+revoke all on prive.demande_synchro from public, anon, authenticated;
+-- Renvoie {"deja": true} si une demande attendait déjà (le clic est compté quand même : il couvre ce qui vient d'être saisi).
+create or replace function public.demander_synchro() returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare v_role text := prive.role_actif(); deja boolean;
+begin
+  if v_role is null or v_role not in ('admin', 'recruteur') then raise exception 'acces refuse' using errcode = '42501'; end if;
+  insert into prive.demande_synchro as d (un, demandee, quand, par) values (true, 1, now(), auth.uid())
+    on conflict (un) do update set demandee = d.demandee + 1, quand = now(), par = auth.uid()
+    returning d.demandee - 1 > d.faite into deja;
+  return jsonb_build_object('deja', deja);
+end $$;
+revoke all on function public.demander_synchro() from public, anon;
+grant execute on function public.demander_synchro() to authenticated;
+-- Réservées au compte « synchro » : numéro de la demande en attente (null s'il n'y en a pas), puis acquittement de ce numéro.
+-- Dans « public » (et non « prive ») : l'API ne publie que ce schéma.
+create or replace function public.demande_synchro_en_attente() returns bigint
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if prive.role_actif() is distinct from 'synchro' then raise exception 'acces refuse' using errcode = '42501'; end if;
+  return (select d.demandee from prive.demande_synchro d where d.demandee > d.faite);
+end $$;
+revoke all on function public.demande_synchro_en_attente() from public, anon;
+grant execute on function public.demande_synchro_en_attente() to authenticated;
+create or replace function public.demande_synchro_faite(p_n bigint) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if prive.role_actif() is distinct from 'synchro' then raise exception 'acces refuse' using errcode = '42501'; end if;
+  update prive.demande_synchro d set faite = greatest(d.faite, least(p_n, d.demandee)) where true;
+end $$;
+revoke all on function public.demande_synchro_faite(bigint) from public, anon;
+grant execute on function public.demande_synchro_faite(bigint) to authenticated;
 notify pgrst, 'reload schema';
