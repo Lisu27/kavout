@@ -102,8 +102,8 @@ function verrouiller(raison, effacer) {
 /* ---------- partage automatique */
 const k = (t, id) => t + '/' + id;
 export function enAttente() { let n = 0; if (connecte()) for (const [t, r] of S.chaque()) if (!local(t, r) && sync.vus[k(t, r.id)] !== r.maj) n++; return n; }
-/** Le match d'exemple reste sur l'appareil. */
-const local = (t, r) => r.id.startsWith('perso-exemple') || r.id.startsWith('m-exemple-') || /(^|\|)m-exemple-/.test(r.id);
+/** Le match d'exemple reste sur l'appareil, comme les entrées seulement affichées d'après l'ancien format (« repris »). */
+const local = (t, r) => r.repris || r.id.startsWith('perso-exemple') || r.id.startsWith('m-exemple-') || /(^|\|)m-exemple-/.test(r.id);
 const envoyable = r => r.id.length < 300 && JSON.stringify(r).length < 390000;
 export function synchroniser() { if (!actif() || !connecte() || !ses.suite) return Promise.resolve(); return enCours ||= tour().finally(() => { enCours = null; }); }
 async function tour() {
@@ -114,7 +114,49 @@ async function tour() {
     if (!m.actif) return verrouiller('Ce compte a été coupé par l\'administrateur. Les données de cet appareil ont été effacées.', true);
     if (m.nom !== ses.membre.nom || m.role !== ses.membre.role) S.compte(m);
     ses.membre = m; ses.contact = Date.now(); garderSes();
-    let recus = 0;
+    let recus = 0, refuses = 0;
+    const envoyer = async sale => {
+      for (let i = 0; i < sale.length;) {
+        const lot = []; let o = 0; while (i < sale.length && lot.length < 200 && o < 1500000) { o += JSON.stringify(sale[i][1]).length; lot.push(sale[i++]); }
+        const copies = lot.map(([type, r]) => ({ type, data: JSON.parse(JSON.stringify(r)) })), r = await avecJeton('/rest/v1/rpc/pousser', { methode: 'POST', corps: { p: copies } });
+        if (!r.ok) throw new Error('serveur ' + r.status);
+        const d = await json(r), envoye = new Map(copies.map(x => [k(x.type, x.data.id), x.data.maj]));
+        for (const x of d.pris || []) { const c = k(x.type, x.id); sync.vus[c] = x.maj; for (const [t, q] of lot) if (t === x.type && q.id === x.id && q.maj === envoye.get(c) && q.maj !== x.maj) S.dater(t, q.id, x.maj); }
+        // Liste prise : relue au prochain tour, car le serveur tranche « membres ». Les changements de partage appliqués ne se rejouent pas.
+        for (const { type, data } of copies) if (type === 'liste' && (d.pris || []).some(x => x.type === type && x.id === data.id)) {
+          sync.listes = sync.listes?.filter(i => i !== data.id);
+          const r = S.brut(type, data.id); if (!data.partage || !r?.partage) continue;
+          for (const [m, v] of Object.entries(data.partage)) if (r.partage[m] === v) delete r.partage[m];
+          if (!Object.keys(r.partage).length) delete r.partage;
+          recus++;
+        }
+        for (const x of d.refus || []) { const id = x.data?.id || x.id; refuses++; S.imposer(x.type, id, x.data); if (x.data) sync.vus[k(x.type, id)] = x.data.maj; recus++; }
+      }
+    };
+    const aEnvoyer = () => [...S.chaque()].filter(([t, r]) => !local(t, r) && sync.vus[k(t, r.id)] !== r.maj && envoyable(r));
+    const lignes = async chemin => { const out = []; for (;;) {
+      const r = await avecJeton(`${chemin}&limit=1000&offset=${out.length}`); if (!r.ok) throw new Error('serveur ' + r.status);
+      const l = await json(r); if (!Array.isArray(l)) throw new Error('réponse inattendue'); out.push(...l); if (l.length < 1000) return out;
+    } };
+    // Saisies d'une version d'avant (« liste.items ») : envoyées avant de lire, sinon une version plus récente de la liste les remplacerait.
+    const vieilles = aEnvoyer().filter(([t, r]) => t === 'liste' && r.items?.length);
+    await envoyer(vieilles); for (const [, r] of vieilles) { r.items = []; recus++; }
+    // Listes visibles à cet instant : une liste retirée s'efface de l'appareil ; une qui apparaît se lit en entier (ses « seq » sont passés).
+    const vues = (await lignes('/rest/v1/recs?select=id&type=eq.liste&order=id.asc')).map(x => x.id), connues = new Set(sync.listes);
+    const perdues = new Set([...S.chaque()].filter(([t, r]) => t === 'liste' && !vues.includes(r.id) && (connues.has(r.id) || sync.vus[k(t, r.id)] !== undefined)).map(([, r]) => r.id));
+    if (perdues.size) {
+      for (const [t, r] of [...S.chaque()]) if ((t === 'liste' || t === 'entree') && perdues.has(r.id.split('|')[0])) { S.imposer(t, r.id, null); delete sync.vus[k(t, r.id)]; }
+      S.enregistrer();
+    }
+    for (const id of vues) if (!connues.has(id)) {
+      const q = encodeURIComponent(id);
+      for (const { type, data } of await lignes(`/rest/v1/recs?select=type,data&type=in.(liste,entree)&or=(id.eq.${q},id.like.${q}%7C*)&order=type.asc,id.asc`)) {
+        const c = k(type, data.id), a = S.brut(type, data.id);
+        if (a && !a.repris && sync.vus[c] !== a.maj && a.maj > data.maj) continue;   // saisie d'ici, plus récente : elle partira
+        S.imposer(type, data.id, data); sync.vus[c] = data.maj; recus++;
+      }
+    }
+    sync.listes = vues;
     const recevoir = async () => { for (;;) {
       const r = await avecJeton(`/rest/v1/recs?select=type,data,seq&seq=gt.${sync.seq}&order=seq.asc&limit=500`);
       if (!r.ok) throw new Error('serveur ' + r.status);
@@ -126,17 +168,10 @@ async function tour() {
     try { await E.recevoir(async c => { const r = await avecJeton(c); if (!r.ok) throw new Error('serveur ' + r.status); return json(r); }); }
     catch (err) { if (err.code === 401) throw err; /* table pas encore en place, ou réseau coupé : la copie de l'appareil reste */ }
     if (m.role === 'admin' || m.role === 'recruteur') recus += E.reunir(m.role === 'admin', m.id);
-    const sale = []; for (const [t, r] of S.chaque()) if (!local(t, r) && sync.vus[k(t, r.id)] !== r.maj && envoyable(r)) sale.push([t, r]);
-    sale.sort((a, b) => !!a[1].suppr - !!b[1].suppr);   // les nouvelles places avant les effacements
-    let refuses = 0;
-    for (let i = 0; i < sale.length;) {
-      const lot = []; let o = 0; while (i < sale.length && lot.length < 200 && o < 1500000) { o += JSON.stringify(sale[i][1]).length; lot.push(sale[i++]); }
-      const copies = lot.map(([type, r]) => ({ type, data: JSON.parse(JSON.stringify(r)) })), r = await avecJeton('/rest/v1/rpc/pousser', { methode: 'POST', corps: { p: copies } });
-      if (!r.ok) throw new Error('serveur ' + r.status);
-      const d = await json(r), envoye = new Map(copies.map(x => [k(x.type, x.data.id), x.data.maj]));
-      for (const x of d.pris || []) { const c = k(x.type, x.id); sync.vus[c] = x.maj; for (const [t, q] of lot) if (t === x.type && q.id === x.id && q.maj === envoye.get(c) && q.maj !== x.maj) S.dater(t, q.id, x.maj); }
-      for (const x of d.refus || []) { const id = x.data?.id || x.id; refuses++; S.imposer(x.type, id, x.data); if (x.data) sync.vus[k(x.type, id)] = x.data.maj; recus++; }
-    }
+    const sale = aEnvoyer();
+    // Les nouvelles places avant les effacements, et une liste avant ses entrées.
+    sale.sort((a, b) => !!a[1].suppr - !!b[1].suppr || (b[0] === 'liste') - (a[0] === 'liste'));
+    await envoyer(sale);
     if (sale.length) await recevoir();
     etat.dernier = Date.now(); erreurs = 0; garder();
     if (recus) S.enregistrer();

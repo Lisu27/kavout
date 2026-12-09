@@ -1,6 +1,7 @@
 // Carnet des recruteurs : gardé sur l'appareil (jamais envoyé sur GitHub), partagé par compte (compte.js) ou par fichier.
+import { ancienStatut } from './commun.js';
 const CLE = 'kavout.v1';
-export const TYPES = ['joueur', 'obs', 'eval', 'liste', 'feuille', 'match', 'suivi'];
+export const TYPES = ['joueur', 'obs', 'eval', 'liste', 'entree', 'feuille', 'match', 'suivi'];
 let db = vide(), profil = null, ecouteurs = [], minuterie = null;
 
 function vide() { const d = { recs: {} }; TYPES.forEach(t => d.recs[t] = Object.create(null)); return d; }
@@ -35,12 +36,28 @@ export function definirProfil(nom) {
 }
 export const tous = t => Object.values(db.recs[t]).filter(r => !r.suppr);
 export const lire = (t, id) => { const r = db.recs[t][id]; return r && !r.suppr ? r : null; };
+/** Tel qu'enregistré, effacements compris. */
+export const brut = (t, id) => db.recs[t][id];
+/** L'id actuel d'un joueur dont la fiche en a rejoint une autre. */
+export function suivre(id) { for (let n = 0; n < 5 && db.recs.joueur[id]?.suppr && db.recs.joueur[id].vers; n++) id = db.recs.joueur[id].vers; return id; }
+/** Droit d'écrire dans une liste. Sans compte : tout. Avec compte, le serveur tranche ; ceci évite de proposer ce qu'il refusera. */
+export const peutEcrire = l => !!l && (!profil?.uid || (profil.role !== 'lecteur' && (profil.role === 'admin' || l.par === profil.id || !l.membres || l.membres[profil.id] === 'edition')));
+/** Choisir avec qui la partager : son propriétaire et les administrateurs. */
+export const peutPartager = l => !!l && !!profil?.uid && profil.role !== 'lecteur' && (profil.role === 'admin' || l.par === profil.id);
+/** Ancien format « liste.items » : affiché tout de suite. « repris » n'est pas envoyé : avec un compte, c'est le serveur qui reprend
+    les items de la liste envoyée, sans écraser ce que les autres ont fait depuis. */
+function reprendre() {
+  for (const l of tous('liste')) (l.items || []).forEach((i, n) => {
+    const id = l.id + '|' + i.joueur;
+    if (i.joueur && idValide(id) && !db.recs.entree[id]) db.recs.entree[id] = { id, liste: l.id, joueur: i.joueur, interet: i.interet || ancienStatut(i.statut, 'interet'), note: i.note || '', ordre: n, statut: i.statut, par: l.par, parNom: l.parNom, maj: l.maj, repris: true };
+  });
+}
 export function poser(t, id, valeurs) {
   if (!idValide(id)) return null;
   const avant = db.recs[t][id];
   const base = avant && !avant.suppr ? avant : { cree: Date.now(), par: profil?.id, parNom: profil?.nom };
   db.recs[t][id] = { ...base, ...valeurs, id, maj: Math.max(Date.now(), (avant?.maj || 0) + 1), majPar: profil?.nom };
-  delete db.recs[t][id].suppr;
+  delete db.recs[t][id].suppr; delete db.recs[t][id].repris;
   clearTimeout(minuterie); minuterie = setTimeout(ecrire, 250); ecrits.forEach(f => f());
   return db.recs[t][id];
 }
@@ -68,7 +85,8 @@ export function adopter(ancien, m) {
     if (ancien !== m.id) { delete db.recs[t][r.id]; }
     db.recs[t][id] = { ...neuf, id, maj: Math.max(Date.now(), (r.maj || 0) + 1) };
   }
-  for (const t of ['joueur', 'liste', 'match']) for (const r of tous(t)) if (r.par === ancien) { r.par = m.id; r.parNom = m.nom; }
+  for (const t of ['joueur', 'liste', 'entree', 'match']) for (const r of tous(t)) if (r.par === ancien) { r.par = m.id; r.parNom = m.nom; }
+  for (const l of tous('liste')) if (l.membres?.[ancien]) l.membres = { [m.id]: 'edition' };
   ecrire();
 }
 /** Fusion : pour chaque élément, la version la plus récente gagne. Renvoie le nombre d'éléments repris. */
@@ -84,6 +102,7 @@ export function fusionner(d, silencieux) {
       if (!a || r.maj > a.maj) { db.recs[t][id] = r; n++; }
     }
   }
+  reprendre();
   if (!silencieux) { ecrire(); signaler(); }
   return n;
 }
@@ -106,10 +125,10 @@ export function regrouper(ancien, nouveau, infos) {
     const id = [nouveau, e.par].join('|'), deja = lire('eval', id);
     poser('eval', id, { ...e, ...(deja || {}), ...(deja ? reunis(e, deja, ['forces', 'faiblesses', 'synthese']) : {}), joueur: nouveau, de: e.id }); retirer('eval', e.id, id);
   }
-  for (const l of tous('liste')) if ((l.items || []).some(i => i.joueur === ancien)) {
-    const items = new Map();
-    for (const i of l.items) { const k = i.joueur === ancien ? nouveau : i.joueur, a = items.get(k); items.set(k, a ? { ...i, ...a, note: [...new Set([a.note, i.note].filter(Boolean))].join(' · ') } : { ...i, joueur: k }); }
-    poser('liste', l.id, { items: [...items.values()] });
+  for (const x of tous('entree')) if (x.joueur === ancien && peutEcrire(lire('liste', x.liste))) {
+    const id = x.liste + '|' + nouveau, deja = lire('entree', id);
+    poser('entree', id, deja ? { note: [...new Set([deja.note, x.note].filter(Boolean))].join(' · '), interet: deja.interet || x.interet } : { ...x, joueur: nouveau });
+    retirer('entree', x.id, id);
   }
   for (const f of tous('feuille')) for (const c of ['dom', 'ext']) if (f[c]?.joueurs?.some(j => j.id === ancien))
     poser('feuille', f.id, { [c]: { ...f[c], joueurs: f[c].joueurs.map(j => j.id === ancien ? { ...j, id: nouveau } : j) } });

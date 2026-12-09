@@ -31,7 +31,7 @@ function courant(j) {
   const l = [...evalsDe(j), ...S.tous('obs').filter(o => o.joueur === j)].sort(recent), de = k => l.find(x => x[k])?.[k] || '';
   return { niveau: de('niveau'), potentiel: de('potentiel'), avis: de('avis'), qualite: de('qualite') };
 }
-const observationDe = j => j.observation || S.tous('liste').sort(recent).flatMap(l => l.items || []).filter(i => i.joueur === j.id).map(i => ancienStatut(i.statut, 'observation')).find(Boolean) || 'none';
+const observationDe = j => j.observation || S.tous('entree').filter(x => x.joueur === j.id).sort(recent).map(x => ancienStatut(x.statut, 'observation')).find(Boolean) || 'none';
 const interetDe = j => j.interet || 'none';
 const etiquettes = x => (x.etiquettes || []).map(t => `<span class="pastille note">${e(t)}</span>`).join(' ');
 const choixNotes = (action, champ, val, nom) => `<h3>${nom}</h3><div class="choix n" role="group" aria-label="${nom}">${NOTES.map(n => `<button data-a="${action}" data-v="${champ}|${n}" aria-pressed="${val === n}" style="--c:${COULEURS[n[0]]}">${n}</button>`).join('')}</div>`;
@@ -406,7 +406,7 @@ function pageJoueur(id) {
   const j = S.lire('joueur', id);
   if (!j) { const v = E.canon(id); if (v !== id && S.lire('joueur', v)) { location.replace(lien('joueur', v)); return ''; } return vide('Joueur introuvable.'); }
   const v = S.lire('eval', [id, moiId()].join('|')) || {}, autres = evalsDe(id).filter(x => x.par !== moiId()), o = obsDe(id), n = tagsCumules(id);
-  const listes = S.tous('liste').filter(l => (l.items || []).some(i => i.joueur === id)), c = courant(id);
+  const listes = S.tous('liste').filter(l => entreesDe(l.id).some(x => S.suivre(x.joueur) === id)), c = courant(id);
   const champ = (k, t, x = '') => `<label>${t}<input value="${e(j[k])}" data-c="jInfo" data-v="${k}" ${x}></label>`;
   const synth = (x, s) => Object.entries(x.tags || {}).filter(y => s * y[1] > 0).map(y => y[0]);
   return `<header class="fiche"><label class="fiche-ph" title="Changer la photo">${photo(j, 'g')}<input type="file" accept="image/*" data-photo hidden><span class="nimp">${j.photo ? 'Changer la photo' : 'Ajouter une photo'}</span></label><div class="fiche-id"><h1>${e(j.nom)}</h1><p>${[POSTES[j.poste], j.club, j.naissance && `né en ${j.naissance}`, j.pied && `pied ${j.pied.toLowerCase()}`, j.taille && `${j.taille} cm`].filter(Boolean).map(e).join(' · ')}</p></div>
@@ -427,18 +427,21 @@ function pageJoueur(id) {
 }
 
 /* ------------------------------------------------------------ LISTES */
+const entreesDe = l => S.tous('entree').filter(x => x.liste === l).sort((a, b) => (a.ordre ?? 1e9) - (b.ordre ?? 1e9) || a.id.localeCompare(b.id));
+const echeanceTexte = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? court(d) : d || '';
 function pageListes() {
   const l = S.tous('liste').sort(recent);
   return entete('Recrutement', 'Listes', '<button class="b rouge" data-a="nouvelleListe">Créer une liste</button>')
-    + (l.length ? `<div class="cartes">${l.map(x => `<a class="cl" href="${lien('liste', x.id)}"><b>${e(x.nom)}</b><small>${e([x.besoin, x.echeance].filter(Boolean).join(' · ')) || '&nbsp;'}</small><footer><strong>${(x.items || []).length}</strong> joueur${(x.items || []).length > 1 ? 's' : ''}<em>${e(x.parNom || '')}</em></footer></a>`).join('')}</div>` : vide('Crée une liste par besoin : « Latéral gauche, mercato d\'hiver », « Jeunes à fort potentiel »…', '<button class="b rouge" data-a="nouvelleListe">Créer une liste</button>'));
+    + (l.length ? `<div class="cartes">${l.map(x => { const n = entreesDe(x.id).length; return `<a class="cl" href="${lien('liste', x.id)}"><b>${e(x.nom)}</b><small>${e([x.besoin, echeanceTexte(x.echeance)].filter(Boolean).join(' · ')) || '&nbsp;'}</small><footer><strong>${n}</strong> joueur${n > 1 ? 's' : ''}<em>${S.peutEcrire(x) ? e(x.parNom || '') : 'Lecture seule'}</em></footer></a>`; }).join('')}</div>` : vide('Crée une liste par besoin : « Latéral gauche, mercato d\'hiver », « Jeunes à fort potentiel »…', '<button class="b rouge" data-a="nouvelleListe">Créer une liste</button>'));
 }
 function pageListe(id) {
   const l = S.lire('liste', id); if (!l) return vide('Liste introuvable.');
-  return entete('Liste de recrutement', e(l.nom), '<button class="b" data-a="imprimer">Imprimer</button><button class="b rouge" data-a="listeAjout">Ajouter un joueur</button>')
-  + `<div class="carte champs nimp"><label class="large">Nom de la liste<input value="${e(l.nom)}" data-c="lInfo" data-v="nom"></label><label>Poste recherché<input value="${e(l.besoin)}" data-c="lInfo" data-v="besoin"></label><label>Échéance<input value="${e(l.echeance)}" data-c="lInfo" data-v="echeance" placeholder="Mercato d'hiver"></label></div>
-  ${(l.items || []).length ? `<ol class="rang">${l.items.map((i, k) => { const j = S.lire('joueur', i.joueur) || { nom: i.nom || 'Joueur' }; return `<li class="carte"><span class="pos">${k + 1}</span><div class="rg">${photo({ ...j, id: i.joueur })}<a href="${lien('joueur', i.joueur)}"><b>${e(j.nom)}</b><small>${[POSTES[j.poste], j.club].filter(Boolean).map(e).join(' · ')}</small></a></div><div class="rq"><span>${OBSERVATION[observationDe({ ...j, id: i.joueur })] || ''}</span></div>${pastille(courant(i.joueur), '<span class="gris">Sans note</span>')}
-    <select data-c="lItem" data-v="${k}|interet" aria-label="Intérêt dans cette liste">${options(INTERET, i.interet || ancienStatut(i.statut, 'interet'), `Comme le joueur : ${INTERET[interetDe(j)] || '–'}`)}</select><input value="${e(i.note)}" data-c="lItem" data-v="${k}|note" placeholder="Remarque" aria-label="Remarque"><span class="nimp actions"><button class="lien" data-a="lMonter" data-v="${k}" ${k ? '' : 'disabled'}>Monter</button><button class="lien" data-a="lRetirer" data-v="${k}">Retirer</button></span></li>`; }).join('')}</ol>` : vide('Liste vide : ajoute un joueur ici, depuis sa fiche ou depuis un match.')}
-  <p class="nimp"><button class="lien" data-a="supprimerListe">Supprimer la liste</button></p>`;
+  const ecrit = S.peutEcrire(l), non = ecrit ? '' : 'disabled', x = entreesDe(id);
+  return entete(ecrit ? 'Liste de recrutement' : 'Liste de recrutement, en lecture seule', e(l.nom), `<button class="b" data-a="imprimer">Imprimer</button>${S.peutPartager(l) ? '<button class="b" data-a="partagerListe">Partager</button>' : ''}${ecrit ? '<button class="b rouge" data-a="listeAjout">Ajouter un joueur</button>' : ''}`)
+  + `<div class="carte champs nimp"><label class="large">Nom de la liste<input value="${e(l.nom)}" data-c="lInfo" data-v="nom" ${non}></label><label>Poste recherché<input value="${e(l.besoin)}" data-c="lInfo" data-v="besoin" ${non}></label><label>Échéance<input type="date" value="${e(l.echeance)}" data-c="lInfo" data-v="echeance" ${non}></label></div>
+  ${x.length ? `<ol class="rang">${x.map((i, k) => { const jid = S.suivre(i.joueur), j = S.lire('joueur', jid) || { nom: 'Joueur' }; return `<li class="carte"><span class="pos">${k + 1}</span><div class="rg">${photo({ ...j, id: jid })}<a href="${lien('joueur', jid)}"><b>${e(j.nom)}</b><small>${[POSTES[j.poste], j.club].filter(Boolean).map(e).join(' · ')}</small></a></div><div class="rq"><span>${OBSERVATION[observationDe({ ...j, id: jid })] || ''}</span></div>${pastille(courant(jid), '<span class="gris">Sans note</span>')}
+    <select data-c="lItem" data-v="interet|${e(i.id)}" aria-label="Intérêt dans cette liste" ${non}>${options(INTERET, i.interet, `Comme le joueur : ${INTERET[interetDe(j)] || '–'}`)}</select><input value="${e(i.note)}" data-c="lItem" data-v="note|${e(i.id)}" placeholder="Remarque" aria-label="Remarque" ${non}>${ecrit ? `<span class="nimp actions"><button class="lien" data-a="lMonter" data-v="${k}" ${k ? '' : 'disabled'}>Monter</button><button class="lien" data-a="lRetirer" data-v="${e(i.id)}">Retirer</button></span>` : ''}</li>`; }).join('')}</ol>` : vide(ecrit ? 'Liste vide : ajoute un joueur ici, depuis sa fiche ou depuis un match.' : 'Liste vide.')}
+  ${ecrit && (K.admin() || l.par === moiId()) ? '<p class="nimp"><button class="lien" data-a="supprimerListe">Supprimer la liste</button></p>' : ''}`;
 }
 
 /* ------------------------------------------------------------ RÉGLAGES */
@@ -593,12 +596,26 @@ const A = {
   evTag: v => { const id = mid(), x = S.lire('eval', [id, moiId()].join('|')); majEval(id, { tags: tourner(x?.tags || {}, v) }); rendre(); },
   photoOter: () => { S.poser('joueur', mid(), { photo: '' }); rendre(); },
   regrouper: () => { const id = mid(), l = S.tous('joueur').filter(j => j.id !== id).sort((a, b) => a.nom.localeCompare(b.nom)); demander('Fusionner un doublon', `<p class="aide">Les observations et évaluations de l'autre fiche rejoignent celle-ci.</p><label>Autre fiche du même joueur<select name="autre" required>${options(Object.fromEntries(l.map(j => [j.id, `${j.nom}${j.club ? ' (' + j.club + ')' : ''}`])), '', 'Choisir')}</select></label>`, d => { S.regrouper(d.autre, id); toast('Fiches fusionnées'); }, 'Fusionner'); },
-  supprimerJoueur: () => { const id = mid(); if (!confirm('Supprimer la fiche, les évaluations et les observations de ce joueur ?')) return; S.tous('obs').filter(o => o.joueur === id).forEach(o => S.retirer('obs', o.id)); S.tous('eval').filter(o => o.joueur === id).forEach(o => S.retirer('eval', o.id)); S.tous('liste').forEach(l => (l.items || []).some(i => i.joueur === id) && S.poser('liste', l.id, { items: l.items.filter(i => i.joueur !== id) })); S.retirer('joueur', id); location.hash = '#/joueurs'; },
-  nouvelleListe: () => demander('Créer une liste', '<label>Nom de la liste<input name="nom" required placeholder="Latéral gauche, mercato d\'hiver"></label><label>Poste recherché<input name="besoin"></label><label>Échéance<input name="echeance"></label>', d => { const id = S.nouvelId('liste'); S.poser('liste', id, { ...d, items: [] }); location.hash = lien('liste', id); }, 'Créer'),
+  supprimerJoueur: () => { const id = mid(); if (!confirm('Supprimer la fiche, les évaluations et les observations de ce joueur ?')) return; S.tous('obs').filter(o => o.joueur === id).forEach(o => S.retirer('obs', o.id)); S.tous('eval').filter(o => o.joueur === id).forEach(o => S.retirer('eval', o.id)); retirerEntrees(j => j === id); S.retirer('joueur', id); location.hash = '#/joueurs'; },
+  nouvelleListe: () => demander('Créer une liste', '<label>Nom de la liste<input name="nom" required placeholder="Latéral gauche, mercato d\'hiver"></label><label>Poste recherché<input name="besoin"></label><label>Échéance<input type="date" name="echeance"></label>', d => { location.hash = lien('liste', creerListe(d)); }, 'Créer'),
   listeAjout: () => { const id = mid(); demander('Ajouter un joueur', `<label>Nom<input name="nom" required list="connus3"></label>${datalist().replace('"connus"', '"connus3"')}<label>Club<input name="club"></label><label>Poste<select name="poste">${options(POSTES, '', 'À préciser')}</select></label>`, d => ajouterListe(id, creerJoueur(d)), 'Ajouter'); },
-  ajoutListe: jid => { if (etat.pan) retenir(etat.pan.mid, jid); const l = S.tous('liste').sort(recent); demander('Ajouter à une liste', `${l.length ? `<label>Liste<select name="liste">${options(Object.fromEntries(l.map(x => [x.id, x.nom])), l[0].id, 'Nouvelle liste')}</select></label>` : ''}<label>${l.length ? 'Ou nouvelle liste' : 'Nom de la liste'}<input name="nom" ${l.length ? '' : 'required'}></label>`, d => { let id = d.liste; if (d.nom.trim()) { id = S.nouvelId('liste'); S.poser('liste', id, { nom: d.nom.trim(), items: [] }); } if (!id) { toast('Choisis une liste ou donne un nom.'); return false; } ajouterListe(id, jid); }, 'Ajouter'); },
-  lMonter: v => { const l = S.lire('liste', mid()), x = [...l.items], k = +v; [x[k - 1], x[k]] = [x[k], x[k - 1]]; S.poser('liste', l.id, { items: x }); rendre(); },
-  lRetirer: v => { const l = S.lire('liste', mid()); S.poser('liste', l.id, { items: l.items.filter((_, i) => i !== +v) }); rendre(); },
+  ajoutListe: jid => { if (etat.pan) retenir(etat.pan.mid, jid); const l = S.tous('liste').filter(S.peutEcrire).sort(recent); demander('Ajouter à une liste', `${l.length ? `<label>Liste<select name="liste">${options(Object.fromEntries(l.map(x => [x.id, x.nom])), l[0].id, 'Nouvelle liste')}</select></label>` : ''}<label>${l.length ? 'Ou nouvelle liste' : 'Nom de la liste'}<input name="nom" ${l.length ? '' : 'required'}></label>`, d => { let id = d.liste; if (d.nom.trim()) id = creerListe({ nom: d.nom.trim() }); if (!id) { toast('Choisis une liste ou donne un nom.'); return false; } ajouterListe(id, jid); }, 'Ajouter'); },
+  lMonter: v => { const x = entreesDe(mid()), k = +v; if (!x[k - 1]) return; [x[k - 1], x[k]] = [x[k], x[k - 1]]; x.forEach((i, n) => i.ordre !== n && S.poser('entree', i.id, { ordre: n })); rendre(); },
+  lRetirer: v => { S.retirer('entree', v); rendre(); },
+  partagerListe: async () => {
+    const id = mid(); if (!K.equipe.length) await K.chargerEquipe();
+    if (!K.equipe.length) return toast('Réseau nécessaire pour partager.');
+    const l = S.lire('liste', id); if (!S.peutPartager(l)) return;
+    const qui = K.equipe.filter(m => m.actif && m.id !== l.par && (m.role === 'recruteur' || m.role === 'lecteur')).sort((a, b) => a.nom.localeCompare(b.nom));
+    const montre = Object.fromEntries(qui.map(m => [m.id, (m.role === 'lecteur' && l.membres?.[m.id] ? 'lecture' : l.membres?.[m.id]) || '']));
+    demander('Partager la liste', `<p class="aide">Les administrateurs voient toutes les listes.</p>${qui.map(m => `<label>${e(m.nom)}<select name="${e(m.id)}">${options(m.role === 'lecteur' ? { lecture: 'Lecture' } : { lecture: 'Lecture', edition: 'Édition' }, montre[m.id], "Pas d'accès")}</select></label>`).join('') || '<p>Aucun autre compte à qui la partager.</p>'}`, d => {
+      // Seuls les choix modifiés partent : ce qui a changé ailleurs pendant ce temps reste.
+      const maintenant = S.lire('liste', id), choix = qui.filter(m => d[m.id] !== montre[m.id]); if (!maintenant || !choix.length) return;
+      const membres = { ...maintenant.membres }, partage = { ...maintenant.partage };
+      for (const m of choix) { partage[m.id] = d[m.id] || null; if (d[m.id]) membres[m.id] = d[m.id]; else delete membres[m.id]; }
+      S.poser('liste', id, { membres, partage }); toast('Partage enregistré');
+    });
+  },
   supprimerListe: () => { if (confirm('Supprimer cette liste ? Les fiches joueurs restent.')) { S.retirer('liste', mid()); location.hash = '#/listes'; } },
   exporter: () => partager(`kavout-${S.slug(S.moi().nom)}-${cleJour(new Date())}.json`, JSON.stringify(S.exporter()), 'application/json'),
   installer: async () => { if (!invite) return; invite.prompt(); await invite.userChoice; invite = null; rendre(); },
@@ -659,7 +676,13 @@ function montrerBase() {
   z.innerHTML = fil + (l.length ? `<div class="carte rb">${l.map((j, i) => { const f = ficheDe(j); return `<button class="lj rb-l" data-a="prendreBase" data-v="${i}"><i class="num">${j.num ?? ''}</i>${photo(f ? { ...j, ...fichePhoto(f) } : j)}<span class="lj-nom"><b>${e(j.nom)}</b><small>${e([POSTES[j.poste], j.nat, j.ne && `né en ${j.ne}`].filter(Boolean).join(' · '))}</small></span>${club ? '' : `<span class="rb-c">${logo({ nom: j.club, logo: j.logo })}<small>${e(j.club)}</small></span>`}${f ? '<span class="pastille note">Fiche existante</span>' : ''}</button>`; }).join('')}</div>`
     : `<p class="pc aide">Personne de ce nom${club ? ' dans ce club' : c ? ' dans ce championnat' : ' dans la base'}.</p>`);
 }
-function ajouterListe(id, jid) { const l = S.lire('liste', id); if (l.items.some(i => i.joueur === jid)) return toast('Déjà dans cette liste'); S.poser('liste', id, { items: [...l.items, { joueur: jid, note: '' }] }); toast(`Ajouté à « ${l.nom} »`); }
+const creerListe = d => { const id = S.nouvelId('liste'); S.poser('liste', id, { ...d, membres: { [moiId()]: 'edition' } }); return id; };
+function ajouterListe(id, jid) {
+  const l = S.lire('liste', id), x = entreesDe(id); if (!S.peutEcrire(l)) return toast('Cette liste est en lecture seule');
+  if (x.some(i => S.suivre(i.joueur) === jid)) return toast('Déjà dans cette liste');
+  S.poser('entree', id + '|' + jid, { liste: id, joueur: jid, interet: '', note: '', ordre: Math.max(-1, ...x.map(i => i.ordre ?? -1)) + 1 }); toast(`Ajouté à « ${l.nom} »`);
+}
+const retirerEntrees = qui => S.tous('entree').filter(x => qui(x.joueur) && S.peutEcrire(S.lire('liste', x.liste))).forEach(x => S.retirer('entree', x.id));
 
 const C = { // changements de champs
   suivi: (v, x) => S.poser('suivi', suiviId(mid()), { [v]: x }),
@@ -669,7 +692,7 @@ const C = { // changements de champs
   fj: (v, x) => { etat.j[v] = x; rendre(); },
   profil: (v, x) => { if (x.trim().length > 1) { S.definirProfil(x); toast('Nom enregistré'); } },
   lInfo: (v, x) => { if (v === 'nom' && !x.trim()) return; S.poser('liste', mid(), { [v]: x.trim() }); },
-  lItem: (v, x) => { const [k, c] = v.split('|'), l = S.lire('liste', mid()); S.poser('liste', l.id, { items: l.items.map((i, n) => { if (n !== +k) return i; const r = { ...i, [c]: x }; if (c === 'interet' && ancienStatut(i.statut, 'interet')) delete r.statut; return r; }) }); },
+  lItem: (v, x) => { const [c, ...r] = v.split('|'), id = r.join('|'); if (S.lire('entree', id)) S.poser('entree', id, { [c]: x }); },
   edEq: (v, x) => { const [c, k] = v.split('|'); poserPartie(mid(), c, { ...copie(mid(), c), [k]: x.trim() }); },
   edJ: (v, x) => { const [c, i, k] = v.split('|'), q = copie(mid(), c), j = q.joueurs[+i]; if (k === 'nom' && !x.trim()) return; const avant = j.nom; j[k] = k === 'num' ? parseInt(x) || null : k === 'tit' ? !!x : x.trim(); delete j.grille; poserPartie(mid(), c, q);
     if (k === 'nom') { const z = copie(mid(), 'evts'); if (z.some(y => y.cote === c && (y.joueur === avant || y.autre === avant))) { z.forEach(y => { if (y.cote === c) { if (y.joueur === avant) y.joueur = j.nom; if (y.autre === avant) y.autre = j.nom; } }); poserPartie(mid(), 'evts', z); } const r = S.lire('joueur', j.id); if (r) S.poser('joueur', j.id, { nom: j.nom }); } },
@@ -722,14 +745,14 @@ function ajouterExemple() {
 function retirerExemple(id) {
   ['obs', 'eval'].forEach(t => S.tous(t).filter(o => o.match === id || String(o.joueur).startsWith('m-exemple-')).forEach(o => S.retirer(t, o.id)));
   S.tous('joueur').filter(j => j.id.startsWith('m-exemple-')).forEach(j => S.retirer('joueur', j.id));
-  S.tous('liste').forEach(l => (l.items || []).some(i => i.joueur.startsWith('m-exemple-')) && S.poser('liste', l.id, { items: l.items.filter(i => !i.joueur.startsWith('m-exemple-')) }));
+  retirerEntrees(j => j.startsWith('m-exemple-'));
   S.tous('suivi').filter(s => s.id.startsWith(id + '|')).forEach(s => S.retirer('suivi', s.id));
   S.retirer('feuille', id); S.retirer('match', id);
 }
 
 /* ------------------------------------------------------------ départ */
 S.ouvrir(); S.surChangement(rendreDoux); K.surEtat(() => { majEtat(); if (!K.connecte()) rendre(); });
-addEventListener('kavout-refus', ev => toast(`${ev.detail} modification${ev.detail > 1 ? 's' : ''} réservée${ev.detail > 1 ? 's' : ''} à l'administrateur, annulée${ev.detail > 1 ? 's' : ''}.`));
+addEventListener('kavout-refus', ev => toast(`${ev.detail} modification${ev.detail > 1 ? 's' : ''} non autorisée${ev.detail > 1 ? 's' : ''}, annulée${ev.detail > 1 ? 's' : ''}.`));
 K.synchroniser();
 document.addEventListener('load', ev => { if (ev.target.tagName === 'IMG') ev.target.classList.add('la'); }, true);
 document.addEventListener('error', ev => { if (ev.target.tagName === 'IMG' && ev.target.classList.contains('lc')) ev.target.remove(); }, true);
