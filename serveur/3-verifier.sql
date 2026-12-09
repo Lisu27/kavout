@@ -1,7 +1,7 @@
 -- KAVOUT : contrôle de la protection. Colle et Run : tout est annulé à la fin, rien ne reste dans la base.
 begin;
 do $$
-declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; ob jsonb; bil jsonb; li jsonb; en jsonb; faux jsonb; m1 bigint;
+declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; ob jsonb; bil jsonb; li jsonb; en jsonb; faux jsonb; m1 bigint; v1 bigint;
   e1 text := 'as-00000000-0000-4000-8000-000000000001';
   t bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
 begin
@@ -300,12 +300,45 @@ begin
   select count(*) into n from public.recs where split_part(id, '|', 1) = 'as-essai-arch' and coalesce(data->>'suppr', '') <> 'true';
   if jsonb_array_length(x->'pris') <> 2 or n <> 2 then raise exception 'ECHEC 88 : le desarchivage ne rend pas la liste et ses entrees'; end if;
 
+  -- Bouton « Synchroniser » : admin et recruteur demandent, seule la synchro lit et acquitte ; le reste est refuse.
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  perform public.demande_synchro_faite(9223372036854775807);   -- repart de zero, meme si une vraie demande attendait
+  if public.demande_synchro_en_attente() is not null then raise exception 'ECHEC 89 : une demande acquittee reste en attente'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  x := public.demander_synchro(); if (x->>'deja')::boolean then raise exception 'ECHEC 90 : une premiere demande est dite deja faite'; end if;
+  x := public.demander_synchro(); if not (x->>'deja')::boolean then raise exception 'ECHEC 91 : une seconde demande n''est pas dite deja faite'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  perform public.demander_synchro();
+  perform set_config('request.jwt.claims', json_build_object('sub', l, 'role', 'authenticated')::text, true);
+  begin perform public.demander_synchro(); raise exception 'ECHEC 92 : un lecteur demande une synchro'; exception when insufficient_privilege then null; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  begin perform public.demander_synchro(); raise exception 'ECHEC 93 : la synchro se demande une synchro'; exception when insufficient_privilege then null; end;
+  v1 := public.demande_synchro_en_attente(); if v1 is null then raise exception 'ECHEC 94 : la synchro ne voit pas la demande'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  begin perform public.demande_synchro_en_attente(); raise exception 'ECHEC 95 : un recruteur lit la demande'; exception when insufficient_privilege then null; end;
+  begin perform public.demande_synchro_faite(v1); raise exception 'ECHEC 96 : un recruteur acquitte la demande'; exception when insufficient_privilege then null; end;
+  begin perform 1 from prive.demande_synchro; raise exception 'ECHEC 97 : la table de demande est lisible'; exception when insufficient_privilege then null; end;
+  perform public.demander_synchro();   -- clic arrive pendant l'envoi : l'acquittement de l'ancien numero ne doit pas l'avaler
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  perform public.demande_synchro_faite(v1);
+  if public.demande_synchro_en_attente() is distinct from v1 + 1 then raise exception 'ECHEC 98 : un clic arrive pendant l''envoi est perdu'; end if;
+  perform public.demande_synchro_faite(v1 + 1);
+  if public.demande_synchro_en_attente() is not null then raise exception 'ECHEC 99 : la demande acquittee reste en attente'; end if;
+  perform public.demande_synchro_faite(9223372036854775807);   -- un numero trop grand ne depasse pas la demande : la suivante compte
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  perform public.demander_synchro();
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  if public.demande_synchro_en_attente() is null then raise exception 'ECHEC 100 : un acquittement trop grand avale la demande suivante'; end if;
+
   perform set_config('request.jwt.claims', json_build_object('sub', d, 'role', 'authenticated')::text, true);
   select count(*) into n from public.effectifs; if n <> 0 then raise exception 'ECHEC 40 : un compte coupe lit les effectifs'; end if;
   select count(*) into n from public.recs; if n <> 0 then raise exception 'ECHEC 7 : un compte coupe lit encore'; end if;
   begin perform public.pousser('[]'); raise exception 'ECHEC 8 : un compte coupe ecrit encore'; exception when insufficient_privilege then null; end;
 
+  begin perform public.demander_synchro(); raise exception 'ECHEC 101 : un compte coupe demande une synchro'; exception when insufficient_privilege then null; end;
+
   perform set_config('request.jwt.claims', json_build_object('sub', s, 'role', 'authenticated')::text, true);
+  begin perform public.demander_synchro(); raise exception 'ECHEC 102 : un inconnu connecte demande une synchro'; exception when insufficient_privilege then null; end;
   select count(*) into n from public.recs; if n <> 0 then raise exception 'ECHEC 9 : un inconnu connecte lit'; end if;
   select count(*) into n from public.membres; if n <> 0 then raise exception 'ECHEC 10 : un inconnu voit la liste des membres'; end if;
   select count(*) into n from public.effectifs; if n <> 0 then raise exception 'ECHEC 41 : un inconnu lit les effectifs'; end if;
@@ -315,8 +348,11 @@ begin
   begin perform public.pousser('[]'); raise exception 'ECHEC 12 : ecriture sans compte'; exception when insufficient_privilege then null; end;
   begin perform 1 from public.effectifs; raise exception 'ECHEC 42 : effectifs lisibles sans compte'; exception when insufficient_privilege then null; end;
   if public.reveil() is null then raise exception 'ECHEC 13 : le reveil ne repond pas'; end if;
+  begin perform public.demander_synchro(); raise exception 'ECHEC 103 : demande de synchro sans compte'; exception when insufficient_privilege then null; end;
+  begin perform public.demande_synchro_en_attente(); raise exception 'ECHEC 104 : demande lisible sans compte'; exception when insufficient_privilege then null; end;
+  begin perform public.demande_synchro_faite(1); raise exception 'ECHEC 105 : demande acquittee sans compte'; exception when insufficient_privilege then null; end;
   begin perform 1 from prive.eveil; raise exception 'ECHEC 14 : le coffre prive est lisible'; exception when insufficient_privilege then null; end;
   perform set_config('role', 'postgres', true);
 end $$;
 rollback;
-select 'Protection verifiee : 88 controles reussis' as resultat;
+select 'Protection verifiee : 105 controles reussis' as resultat;

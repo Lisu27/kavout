@@ -65,13 +65,13 @@ function minute(m) {
 /* ------------------------------------------------------------ structure de page */
 const coupe = () => navigator.onLine === false || D.horsLigne;
 const majTexte = () => !D.index ? (D.erreur ? 'Calendriers indisponibles' : 'Chargement…') : coupe() ? `Hors ligne, feuilles reçues ${ilya(D.index.maj)}` : `Feuilles actualisées ${ilya(D.index.maj)}`;
-function majEtat() { const n = $('#etat'), b = $('#coupe'); if (n) n.textContent = majTexte(); const q = $('#partage'); if (q) q.textContent = partageTexte(); if (b) { b.hidden = !coupe(); b.textContent = D.index ? `Hors ligne : dernière version, reçue ${ilya(D.index.maj)}. Tes notes sont bien enregistrées.` : 'Hors ligne. Tes notes sont bien enregistrées.'; } }
+function majEtat() { const n = $('#etat'), b = $('#coupe'), d = $('#demandeSynchro'); if (d && !d.dataset.occupe) d.disabled = coupe(); if (n) n.textContent = majTexte(); const q = $('#partage'); if (q) q.textContent = partageTexte(); if (b) { b.hidden = !coupe(); b.textContent = D.index ? `Hors ligne : dernière version, reçue ${ilya(D.index.maj)}. Tes notes sont bien enregistrées.` : 'Hors ligne. Tes notes sont bien enregistrées.'; } }
 const roleTexte = () => K.actif() ? (K.admin() ? 'Administrateur' : 'Recruteur') : 'Sans compte';
 const partageTexte = () => !K.actif() ? 'Notes sur cet appareil' : K.etat.texte || 'Connexion à la cellule…';
 function coquille(contenu, actif) {
   return `<nav class="rail" aria-label="Menu"><a class="marque" href="#/accueil"><img src="assets/eag.png" alt="En Avant Guingamp" width="44"><span><b>Kavout</b><i>Cellule recrutement</i></span></a>
     <div class="menu">${NAV.map(([p, n]) => `<a href="#/${p}" ${p === actif ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</div>
-    <div class="rail-bas"><span class="qui"><i aria-hidden="true">${e(initiales(S.moi()?.nom))}</i><span><b>${e(S.moi()?.nom)}</b><small>${roleTexte()}</small></span></span><span id="etat">${e(majTexte())}</span><span id="partage">${e(partageTexte())}</span></div></nav>
+    <div class="rail-bas"><span class="qui"><i aria-hidden="true">${e(initiales(S.moi()?.nom))}</i><span><b>${e(S.moi()?.nom)}</b><small>${roleTexte()}</small></span></span>${K.peutDemanderSynchro() ? `<button class="b" id="demandeSynchro" data-a="demanderSynchro"${coupe() ? ' disabled' : ''}>Synchroniser</button>` : ''}<span id="etat">${e(majTexte())}</span><span id="partage">${e(partageTexte())}</span></div></nav>
   <main id="page"><p id="coupe" class="bandeau" role="status" hidden></p>${contenu}</main>`;
 }
 const entete = (sur, titre, droite = '') => `<header class="tete"><div><h1>${titre}</h1><p class="sur">${sur}</p></div><div class="actions">${droite}</div></header>`;
@@ -626,6 +626,7 @@ const A = {
   actualiser: async () => { await chargerTout(); rendre(); toast(D.erreur ? 'Pas de réseau : dernières données gardées.' : 'À jour'); },
   eco: () => { localStorage.getItem('kavout.eco') ? localStorage.removeItem('kavout.eco') : localStorage.setItem('kavout.eco', '1'); rendre(); },
   toutGarder: async () => { const n = await preparer([...D.matchs.keys()], (i, t) => { const p = $('#avance'); if (p) p.textContent = `${i} feuilles gardées sur ${t}`; }); toast(n ? `${n} feuilles gardées sur cet appareil` : 'Aucune feuille à garder pour le moment'); },
+  demanderSynchro: async () => { const b = $('#demandeSynchro'); if (!b || coupe()) return; b.disabled = true; b.dataset.occupe = '1'; const t = await K.demanderSynchro(), c = $('#demandeSynchro'); if (c) { delete c.dataset.occupe; c.disabled = coupe(); } toast(t); },
   synchro: async () => { await K.synchroniser(); if (K.connecte()) { rendre(); toast(K.etat.texte); } },
   deconnexion: async () => { await K.synchroniser(); if (!K.connecte()) return; const n = K.enAttente(); if (!confirm(n ? `${n} élément${n > 1 ? 's' : ''} pas encore envoyé${n > 1 ? 's' : ''} : ${n > 1 ? 'ils seront perdus' : 'il sera perdu'}. Se déconnecter quand même ?` : 'Se déconnecter et effacer les notes de cet appareil ?')) return; await K.deconnexion(); location.hash = '#/accueil'; rendre(); },
   monPasse: () => demander('Changer mon mot de passe', '<label>Nouveau mot de passe, 10 caractères au moins<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>', async d => { const t = d.p1.length < 10 ? '10 caractères au moins.' : d.p1 !== d.p2 ? 'Les deux mots de passe sont différents.' : await K.changerPasse(d.p1); toast(t || 'Mot de passe changé'); return !t; }),
