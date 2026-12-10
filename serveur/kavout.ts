@@ -1,6 +1,7 @@
 // KAVOUT : fonction serveur « kavout » (Supabase > Edge Functions > Deploy a new function > Via Editor).
 // 1. Relais des feuilles : la clé BSD reste ici (secret BSD_KEY), personne ne la voit.
 // 2. Comptes : création, coupure, nouveau mot de passe, réservés à l'administrateur.
+//    app_scout (rôle « synchro ») peut créer, couper, rendre et changer le rôle d'un recruteur ou d'un lecteur, rien d'autre.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const url = Deno.env.get('SUPABASE_URL')!;
@@ -17,7 +18,7 @@ async function qui(req: Request): Promise<Membre | null> {
   const a = vus.get(jeton); if (a && Date.now() - a.t < 30000) return a.m;
   const { data, error } = await maitre.auth.getUser(jeton); if (error || !data.user) return null;
   const { data: m } = await maitre.from('membres').select('uid,id,nom,role,actif').eq('uid', data.user.id).maybeSingle();
-  if (!m || !m.actif || !['admin', 'recruteur'].includes(m.role)) return null;   // « lecteur » et « synchro » : ni relais, ni comptes
+  if (!m || !m.actif || !['admin', 'recruteur', 'synchro'].includes(m.role)) return null;   // « lecteur » : ni relais, ni comptes
   if (vus.size > 200) vus.clear();
   vus.set(jeton, { t: Date.now(), m }); return m;
 }
@@ -42,21 +43,29 @@ async function relais(chemin: string) {
 }
 
 const slug = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+// « synchro » : liste fermée. Jamais un administrateur (ni en cible, ni en rôle donné), jamais « passe ».
+const DELEGUES = ['recruteur', 'lecteur'];
+const permisSynchro = (d: Record<string, string>, cible: Membre | null) => d.action === 'creer' ? DELEGUES.includes(d.role)
+  : !!cible && DELEGUES.includes(cible.role) && (d.action === 'actif' || d.action === 'role' && DELEGUES.includes(d.role));
 async function comptes(moi: Membre, d: Record<string, string>) {
   const { data: cible } = d.uid ? await maitre.from('membres').select('uid,id,nom,role,actif').eq('uid', d.uid).maybeSingle() : { data: null };
   if (d.uid && !cible) return rep({ erreur: 'Compte introuvable.' }, 404);
+  const synchro = moi.role === 'synchro';
+  if (synchro && !permisSynchro(d, cible)) return rep({ erreur: "Réservé à l'administrateur." }, 403);
   const dernierAdmin = async () => { const { count } = await maitre.from('membres').select('uid', { count: 'exact', head: true }).eq('role', 'admin').eq('actif', true); return (count || 0) < 2; };
-  const role = d.role === 'admin' ? 'admin' : 'recruteur';
+  const role = synchro ? d.role : d.role === 'admin' ? 'admin' : 'recruteur';
   if (d.action === 'creer') {
-    const nom = String(d.nom || '').trim().slice(0, 60), email = String(d.email || '').trim().toLowerCase(), id = slug(nom);
-    if (nom.length < 2 || !id || !/^\S+@\S+\.\S+$/.test(email)) return rep({ erreur: 'Nom ou adresse incorrects.' }, 400);
-    if (String(d.passe || '').length < 10) return rep({ erreur: 'Mot de passe : 10 caractères au moins.' }, 400);
-    const { data: deja } = await maitre.from('membres').select('uid').eq('id', id).maybeSingle(); if (deja) return rep({ erreur: 'Ce nom a déjà un compte.' }, 409);
-    const { data: u, error } = await maitre.auth.admin.createUser({ email, password: d.passe, email_confirm: true });
+    // app_scout donne l'identifiant (le même des deux côtés) ; sinon il vient du nom.
+    const nom = String(d.nom || '').trim().slice(0, 60), email = String(d.email || '').trim().toLowerCase(), id = synchro ? String(d.id || '') : slug(nom);
+    if (nom.length < 2 || !/^[a-z0-9-]{1,60}$/.test(id) || !/^\S+@\S+\.\S+$/.test(email)) return rep({ erreur: 'Nom ou adresse incorrects.' }, 400);
+    if (!synchro && String(d.passe || '').length < 10) return rep({ erreur: 'Mot de passe : 10 caractères au moins.' }, 400);
+    const { data: deja } = await maitre.from('membres').select('uid').eq('id', id).maybeSingle(); if (deja) return rep({ erreur: synchro ? 'Cet identifiant a déjà un compte.' : 'Ce nom a déjà un compte.' }, 409);
+    // « synchro » ne pose aucun mot de passe : le compte naît sans, un administrateur donne le premier (« Nouveau mot de passe »).
+    const { data: u, error } = await maitre.auth.admin.createUser({ email, email_confirm: true, ...(synchro ? {} : { password: d.passe }) });
     if (error || !u.user) return rep({ erreur: /already|exist/i.test(error?.message || '') ? 'Cette adresse a déjà un compte.' : 'Compte refusé : mot de passe trop simple ou adresse incorrecte.' }, 400);
     const { error: e2 } = await maitre.from('membres').insert({ uid: u.user.id, id, nom, email, role, doit_changer: true });
     if (e2) { await maitre.auth.admin.deleteUser(u.user.id); return rep({ erreur: 'Compte non créé.' }, 500); }
-    return rep({ ok: true });
+    return rep({ ok: true, uid: u.user.id });
   }
   if (!cible) return rep({ erreur: 'Action inconnue.' }, 400);
   if (d.action === 'actif') {
@@ -91,9 +100,9 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const moi = await qui(req); if (!moi) return rep({ erreur: 'acces refuse' }, 401);
   const u = new URL(req.url);
-  if (req.method === 'GET') return relais(u.searchParams.get('bsd') || '');
+  if (req.method === 'GET') return moi.role === 'synchro' ? rep({ erreur: 'acces refuse' }, 401) : relais(u.searchParams.get('bsd') || '');
   if (req.method === 'POST') {
-    if (moi.role !== 'admin') return rep({ erreur: "Réservé à l'administrateur." }, 403);
+    if (moi.role !== 'admin' && moi.role !== 'synchro') return rep({ erreur: "Réservé à l'administrateur." }, 403);
     let d; try { d = await req.json(); } catch { return rep({ erreur: 'demande illisible' }, 400); }
     return comptes(moi, d || {});
   }

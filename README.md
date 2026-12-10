@@ -39,7 +39,11 @@ Compte « lecteur », pour qu'une autre application du club lise le carnet sans 
 
 Compte « synchro », pour la liaison avec app_scout (il ne sert pas à ouvrir Kavout) : même marche, avec son propre mot de passe long, puis
 `insert into public.membres (uid, id, nom, role) select id, 'synchro', 'Synchronisation app_scout', 'synchro' from auth.users where email = 'ADRESSE_DU_COMPTE';`
-Il lit le carnet et les membres, écrit la table privée `effectifs`, les fiches joueurs `as-…` (sans les effacer), les avis (création, correction, effacement, sans jamais changer leur auteur) et les listes avec leurs entrées. Rien d'autre : ni matchs, ni relais BSD, ni comptes.
+Il lit le carnet et les membres, écrit la table privée `effectifs`, les fiches joueurs `as-…` (sans les effacer), les avis (création, correction, effacement, sans jamais changer leur auteur) et les listes avec leurs entrées. Il gère aussi les comptes des recruteurs et des lecteurs (voir ci-dessous). Rien d'autre : ni matchs, ni relais BSD.
+
+Comptes gérés depuis app_scout (page **Comptes**, case « Accès terrain ») : app_scout crée, coupe et rend les comptes des recruteurs et des lecteurs, et fixe leur rôle ; jamais un administrateur, jamais un mot de passe.
+Un compte créé ainsi n'a pas encore de mot de passe : donne-lui le premier avec Réglages > Comptes de la cellule > « Nouveau mot de passe ».
+Pour couper une personne gérée là-bas, décoche-la dans app_scout : sinon la synchronisation rouvre son accès.
 
 À savoir : l'offre gratuite de Supabase se met en pause si la base reçoit trop peu de demandes pendant 7 jours. Le robot GitHub la réveille tout seul
 plusieurs fois par jour (`robot/reveil.py`), même pendant la trêve. Si une pause arrivait quand même : mail environ une semaine avant, données gardées,
