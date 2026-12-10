@@ -29,6 +29,18 @@ Pas de CI de tests : seule `.github/workflows/actualiser.yml` existe (robot + mi
 - Une règle ou une affirmation dans la doc se vérifie dans le code avant d'être écrite ; en cas de doute, la marquer « à confirmer ».
 - Ne pas modifier `data/*.json` à la main : le robot les écrit et pousse sur `main` toutes les 15 minutes.
 
+## Travailler à deux
+
+Deux personnes, chacune avec son Claude, sur Kavout et app_scout (l'autre dépôt). Pour ne pas s'écraser :
+
+1. **Avant de coder** : `git fetch`, partir d'`origin/main` (le robot y pousse toutes les 15 minutes), regarder les PR ouvertes (`gh pr list`). Si l'une touche les mêmes fichiers, le dire avant de commencer.
+2. **Une tâche = une branche = une petite PR**, fusionnée vite. Jamais de `push --force` ; ne pas toucher à la branche ou à la PR de l'autre sans son accord.
+3. **Avant de fusionner** : intégrer `origin/main` dans sa branche et revérifier. En cas de conflit, garder les deux apports ; dans le doute, demander.
+4. **La base de production est la même pour les deux** : avant d'écrire, rappeler à l'utilisateur de prévenir l'autre. **N'appliquer `serveur/1-base.sql` que depuis une branche qui contient `origin/main`** : il est rejoué en entier, une version en retard remet les anciennes fonctions et les anciens droits.
+5. **`serveur/3-verifier.sql`** : si les deux ajoutent des contrôles, renuméroter à la fusion et mettre le total à jour.
+6. **Fonction Edge** : redéployée à la main, depuis `main` à jour seulement.
+7. **Partagé avec app_scout** : lire `.claude/rules/contrat-synchro.md` avant d'y toucher. Le reste se travaille librement.
+
 ## Invariants
 
 | Domaine | Règle |
