@@ -8,7 +8,7 @@ paths:
 
 # Contrat de synchronisation avec app_scout
 
-app_scout (dépôt privé, service `modules/synchro`) est la **référence** ; Kavout est l'app de terrain. Le service se connecte à Kavout avec un compte de rôle `synchro` et n'utilise que `pousser()`, `effectifs` et les fonctions du bouton ci-dessous.
+app_scout (dépôt privé, service `modules/synchro`) est la **référence** ; Kavout est l'app de terrain. Le service se connecte à Kavout avec un compte de rôle `synchro` et n'utilise que `pousser()`, `effectifs`, la lecture de `membres`, les fonctions du bouton et la fonction Edge pour les comptes (ci-dessous).
 **Le format est partagé** : identifiants, champs des enregistrements, rôles et fonctions SQL ne se changent pas seul. Toute modification se décide avec la discussion principale de la synchro (l'autre côté en dépend), et se livre dans l'ordre : base d'abord, puis service, puis application (voir `base-et-securite.md`). Dire dans la PR ce qui change pour app_scout.
 
 ## Identifiants
@@ -34,7 +34,19 @@ app_scout (dépôt privé, service `modules/synchro`) est la **référence** ; K
 
 ## Ce que `synchro` peut écrire (et rien d'autre)
 
-`effectifs` ; par `pousser()` : les fiches `joueur` en `as-…` (jamais effacées), les `obs` et `eval` (création, correction, effacement), les `liste` et `entree`. Jamais `match`, `feuille`, `suivi`, ni la fonction Edge (relais, comptes). Un élargissement passe par `3-verifier.sql` et par le contrat.
+`effectifs` ; par `pousser()` : les fiches `joueur` en `as-…` (jamais effacées), les `obs` et `eval` (création, correction, effacement), les `liste` et `entree`. Jamais `match`, `feuille`, `suivi`, ni le relais BSD. Un élargissement passe par `3-verifier.sql` et par le contrat.
+
+## Comptes (fonction Edge, `POST`)
+
+app_scout appelle `serveur/kavout.ts` avec la session `synchro` ; il n'écrit jamais `membres` directement.
+
+| Demande | Réponse |
+|---|---|
+| `{action: 'creer', id, nom, email, role}` | `{ok: true, uid}`. `id` = `profiles.kavout_id` d'app_scout. Compte **sans mot de passe**, `doit_changer` |
+| `{action: 'actif', uid, valeur: 'oui' \| 'non'}` | coupe ou rend l'accès |
+| `{action: 'role', uid, role}` | change le rôle |
+
+`role` et le rôle de la cible : `recruteur` ou `lecteur` seulement. Tout le reste répond 403, le relais 401. Les erreurs sont dans `{erreur}`, app_scout les affiche à l'administrateur.
 
 ## Effectifs (`public.effectifs`)
 
