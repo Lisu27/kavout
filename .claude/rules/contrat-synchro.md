@@ -45,6 +45,6 @@ app_scout (dépôt privé, service `modules/synchro`) est la **référence** ; K
 ## Bouton « Synchroniser »
 
 1. Un administrateur ou un recruteur clique : `public.demander_synchro()` (via `K.demanderSynchro()`) fait monter `prive.demande_synchro.demandee` et répond `{deja}`. Les autres rôles sont refusés.
-2. Le service d'app_scout lit chaque minute `public.demande_synchro_en_attente()` (réservée à `synchro` ; `null` s'il n'y a rien), envoie, puis acquitte **ce numéro** avec `public.demande_synchro_faite(n)` : un clic arrivé pendant l'envoi reste en attente.
+2. Le service d'app_scout lit toutes les 10 secondes `public.demande_synchro_en_attente()` (réservée à `synchro` ; `null` s'il n'y a rien), envoie, puis acquitte **ce numéro** avec `public.demande_synchro_faite(n)` : un clic arrivé pendant l'envoi reste en attente.
 3. La table n'a aucun droit direct. Changer ces trois fonctions change le contrat (contrôles 89 à 105).
 4. Si la fonction manque (serveur pas à jour), l'application répond « Pas encore disponible » : c'est la mise à jour de la base qui manque.
