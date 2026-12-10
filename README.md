@@ -92,7 +92,7 @@ Une liste créée dans Kavout n'a que son auteur. À chaque synchronisation, l'a
 Les listes créées avant ces droits restent ouvertes à ceux qui les voyaient.
 
 Bouton **Synchroniser** (barre latérale, administrateurs et recruteurs) : demande au service d'app_scout d'envoyer tout de suite au lieu
-d'attendre le passage de l'heure. Il pose une demande (`public.demander_synchro()`) que le service lit chaque minute et acquitte ;
+d'attendre le passage de l'heure. Il pose une demande (`public.demander_synchro()`) que le service lit toutes les 10 secondes et acquitte ;
 il faut que `serveur/1-base.sql` soit à jour, sinon le bouton répond « Pas encore disponible ».
 
 Mise à jour d'une base existante : **d'abord** `serveur/1-base.sql` puis `serveur/3-verifier.sql`, **ensuite** la publication de l'application
