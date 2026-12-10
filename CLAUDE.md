@@ -22,7 +22,7 @@ Pas de CI de tests : seule `.github/workflows/actualiser.yml` existe (robot + mi
 - **Base = PRODUCTION, sans sauvegarde automatique** : lectures libres ; **aucune écriture ni migration** sans l'accord explicite de l'utilisateur, avec 5 lignes avant (code · données · cache · doc · retour arrière) **et** un export avant (`supabase db dump --linked`, Docker démarré, fichier hors du dépôt). Essayer d'abord sur une base locale jetable.
 - **Fusionner dans `main` PUBLIE l'application** : jamais sans l'accord de l'utilisateur. Une PR, jamais de push sur `main`.
 - **`serveur/kavout.ts`** (fonction Edge) est redéployée à la main par l'utilisateur, jamais par un agent.
-- **Contrat avec app_scout** (identifiants, champs, rôles, fonctions SQL) : toute modification de format se décide avec la discussion principale de la synchro, pas seul (`.claude/rules/contrat-synchro.md`).
+- **Contrat avec app_scout** (identifiants, champs, rôles, fonctions SQL) : toute modification de format se décide avec l'utilisateur, jamais seul, et se livre des deux côtés (`.claude/rules/contrat-synchro.md`). Le reste de Kavout se travaille librement, en parallèle d'app_scout.
 - **Pas de déploiement ni d'action sur le VPS** depuis ce dépôt.
 - **Bug** : d'abord un test qui échoue, puis la correction.
 - **Compte rendu** en français simple : constat → action → preuve → effet.

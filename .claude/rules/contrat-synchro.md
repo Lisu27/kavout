@@ -9,7 +9,7 @@ paths:
 # Contrat de synchronisation avec app_scout
 
 app_scout (dépôt privé, service `modules/synchro`) est la **référence** ; Kavout est l'app de terrain. Le service se connecte à Kavout avec un compte de rôle `synchro` et n'utilise que `pousser()`, `effectifs`, la lecture de `membres`, les fonctions du bouton et la fonction Edge pour les comptes (ci-dessous).
-**Le format est partagé** : identifiants, champs des enregistrements, rôles et fonctions SQL ne se changent pas seul. Toute modification se décide avec la discussion principale de la synchro (l'autre côté en dépend), et se livre dans l'ordre : base d'abord, puis service, puis application (voir `base-et-securite.md`). Dire dans la PR ce qui change pour app_scout.
+**Le format est partagé** : identifiants, champs des enregistrements, rôles et fonctions SQL ne se changent pas seul. Toute modification se décide avec l'utilisateur (l'autre côté en dépend), demande une PR dans chaque dépôt (côté app_scout : règle `contrat-synchro.md` et `docs/KAVOUT.md`), et se livre dans l'ordre : base d'abord, puis service, puis application (voir `base-et-securite.md`). Dire dans la PR ce qui change pour app_scout.
 
 ## Identifiants
 
