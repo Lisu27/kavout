@@ -12,7 +12,7 @@ python3 robot/test_robot.py          # robot, sans réseau
 python3 .claude/hooks/test_guard.py  # garde-fous de Claude (base, publication)
 ```
 
-Base : `serveur/1-base.sql` (relançable), puis `serveur/3-verifier.sql` (doit répondre « Protection verifiee : 105 controles reussis »). Installation complète : `README.md`.
+Base : `serveur/1-base.sql` (relançable), puis `serveur/3-verifier.sql` (doit répondre « Protection verifiee : 112 controles reussis »). Installation complète : `README.md`.
 Pas de CI de tests : seule `.github/workflows/actualiser.yml` existe (robot + mise en ligne).
 
 ## Règles de travail
@@ -52,7 +52,7 @@ Deux personnes, chacune avec son Claude, sur Kavout et app_scout (l'autre dépô
 | Écriture du carnet | Seule porte : `public.pousser(jsonb)` (300 éléments au plus) ; la plus récente `maj` gagne, l'ancienne va dans `prive.historique` |
 | Effacement | Jamais de suppression réelle d'un enregistrement : `{id, suppr: true}` (liste archivée comprise) |
 | `1-base.sql` | Relançable sans rien effacer (`if not exists`, `drop … if exists`, `create or replace`) |
-| `3-verifier.sql` | 105 contrôles `ECHEC n`, tous verts ; toute nouvelle règle y ajoute le sien et met à jour le nombre (fichier + `README.md`) |
+| `3-verifier.sql` | 112 contrôles `ECHEC n`, tous verts ; toute nouvelle règle y ajoute le sien et met à jour le nombre (fichier + `README.md`) |
 | Identifiants | `as-<uuid>` : né dans app_scout ; `liste-…` : liste née dans Kavout ; entrée de liste : `<liste>\|<joueur>` ; avis : `<match>\|<joueur>\|<par>` ou `<joueur>\|<par>` |
 | Propriétaire (`par`) | Posé par le serveur ; changé par la seule synchro (listes) ; jamais changé sur un avis existant |
 | Argent | Budget, prix visés et salaires ne partent jamais vers Kavout |

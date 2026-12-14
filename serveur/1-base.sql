@@ -176,10 +176,24 @@ begin
   end loop;
 end $$;
 
+-- Union de deux listes d'identifiants de membres (texte « [a-z0-9-]{1,60} » seul, ordre de première apparition) :
+-- sert à « pris_par » des entrées, qui ne fait que grandir.
+create or replace function prive.union_ids(a jsonb, b jsonb) returns jsonb
+language sql immutable set search_path = ''
+as $$ select coalesce(jsonb_agg(u.i order by u.o), '[]'::jsonb) from (
+  select t.i, min(t.o) as o from (
+    select e.value as i, e.ordinality as o from jsonb_array_elements_text(case when jsonb_typeof(a) = 'array' then a else '[]'::jsonb end) with ordinality e
+    union all
+    select e.value, 1000000 + e.ordinality from jsonb_array_elements_text(case when jsonb_typeof(b) = 'array' then b else '[]'::jsonb end) with ordinality e
+  ) t where t.i ~ '^[a-z0-9-]{1,60}$' group by t.i) u $$;
+revoke all on function prive.union_ids(jsonb, jsonb) from public, anon, authenticated;
+
 -- Seule porte d'écriture du carnet. La version la plus récente gagne, l'ancienne part dans l'historique.
 -- Effacer l'avis d'un autre, une fiche joueur ou un match : administrateur seulement, sauf fusion d'un doublon saisi à la main.
 -- Listes et entrées : écrites par le propriétaire, les membres en « edition » et les administrateurs.
 -- Partage (« membres ») : changé par le propriétaire, un administrateur ou « synchro ». « par » : par « synchro » seule.
+-- Demande de rapport (entrée) : « pris_par » ne fait que grandir (union, jamais réécrit par un appareil : il envoie « prend: true » et le
+-- serveur ajoute son identifiant, sans toucher au reste) ; « demande_a » (destinataires) vient de « synchro » seule.
 create or replace function public.pousser(p jsonb) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -187,6 +201,7 @@ declare
   v_role text; v_id text; x jsonb; a public.recs%rowtype; v_trouve boolean; v_maj bigint; v_data jsonb;
   v_type text; v_rid text; v_suppr boolean; v_ok boolean;
   v_liste jsonb; v_lid text; v_joueur text; v_droit text; v_vu boolean; v_efface boolean; v_par text; v_membres jsonb;
+  v_prend boolean; v_pris jsonb; v_dem jsonb;
   pris jsonb := '[]'::jsonb; refus jsonb := '[]'::jsonb;
   ici bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
   deplace constant text[] := '{id,joueur,de,maj,majPar}';   -- les seuls champs qu'une fusion change dans un avis
@@ -251,6 +266,21 @@ begin
           and (v_suppr or coalesce(v_data->>'liste' = v_lid and v_data->>'joueur' = v_joueur, false))
           and case when v_role = 'synchro' then v_suppr or v_liste is not null and not v_efface
               else v_liste is not null and v_droit = 'edition' and not v_efface end;
+      end if;
+    end if;
+    if v_type = 'entree' and v_ok and not v_suppr then
+      v_prend := v_role <> 'synchro' and v_data->'prend' = 'true'::jsonb;
+      v_pris := prive.union_ids(a.data->'pris_par', case when v_role = 'synchro' then v_data->'pris_par' end);
+      v_dem := case when v_role = 'synchro' and v_data ? 'demande_a' then prive.union_ids(null, v_data->'demande_a') else prive.union_ids(a.data->'demande_a', null) end;
+      if v_prend then   -- « Je m'en occupe » : seulement sur une demande qui existe ; refaite, elle ne change rien
+        if not v_trouve or coalesce(a.data->>'suppr', '') = 'true' then v_ok := false;
+        elsif v_pris ? v_id then
+          pris := pris || jsonb_build_object('type', v_type, 'id', v_rid, 'maj', a.maj); continue;
+        else v_pris := v_pris || to_jsonb(v_id); v_data := a.data; v_maj := a.maj + 1; end if;
+      end if;
+      if v_ok then
+        v_data := v_data - 'prend' - 'pris_par' - 'demande_a' || jsonb_strip_nulls(jsonb_build_object(
+          'pris_par', case when v_pris <> '[]'::jsonb then v_pris end, 'demande_a', case when v_dem <> '[]'::jsonb then v_dem end));
       end if;
     end if;
     if v_trouve and a.maj >= v_maj then
