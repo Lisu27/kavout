@@ -7,7 +7,7 @@ paths:
 
 - **Production, sans sauvegarde automatique** (offre gratuite) : lectures libres ; toute écriture, migration ou « Run » d'un SQL qui modifie demande l'accord explicite de l'utilisateur, les 5 lignes (code · données · cache · doc · retour arrière) et un export avant : `supabase db dump --linked` (Docker démarré), fichier **hors du dépôt** (il contient des données personnelles).
 - **Ordre d'une mise à jour** : `serveur/1-base.sql`, puis `serveur/3-verifier.sql`, **ensuite** la publication de l'application (dans l'autre sens, plus rien ne s'envoie tant que le serveur n'est pas à jour). Le hook `.claude/hooks/guard.py` demande confirmation avant toute écriture.
-- **Essayer sur une base locale jetable** (Supabase local, Docker), jamais d'abord sur la production. Après application, la production doit répondre « Protection verifiee : 105 controles reussis ».
+- **Essayer sur une base locale jetable** (Supabase local, Docker), jamais d'abord sur la production. Après application, la production doit répondre « Protection verifiee : 112 controles reussis ».
 
 ## Règles du SQL
 
@@ -25,7 +25,7 @@ paths:
 
 Chaque instruction doit pouvoir être rejouée : `create … if not exists`, `drop policy/trigger/constraint if exists` puis création, `create or replace function`, `alter table … add column if not exists`. Pas de `drop table`, pas de `truncate`, pas de `delete` sans condition. Une migration de données (comme le bloc `do $$` des listes d'avant les droits) ne fait rien au second passage. Finir par `notify pgrst, 'reload schema';`.
 
-## `3-verifier.sql` : les 105 contrôles
+## `3-verifier.sql` : les 112 contrôles
 
 - Il tourne dans une transaction annulée (`begin … rollback`) : rien ne reste. Chaque contrôle lève `ECHEC n : …` ; le dernier message annonce le total.
 - **Toute nouvelle règle** (droit, rôle, fonction, politique) ajoute son contrôle **à la suite** (numéro suivant, pas de renumérotation) et met à jour le nombre dans le message final **et** dans `README.md` (étape 6 de « Comptes »). Les contrôles existants ne se suppriment ni ne s'assouplissent pour faire passer un changement.

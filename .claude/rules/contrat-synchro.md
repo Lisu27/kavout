@@ -48,6 +48,12 @@ app_scout appelle `serveur/kavout.ts` avec la session `synchro` ; il n'écrit ja
 
 `role` et le rôle de la cible : `recruteur` ou `lecteur` seulement. Tout le reste répond 403, le relais 401. Les erreurs sont dans `{erreur}`, app_scout les affiche à l'administrateur.
 
+## Demande de rapport (champs d'une entrée de liste)
+
+- Une entrée de la liste « Rapports demandés » peut porter `demande_a` (identifiants `membres.id` des destinataires ; vide = ouverte) et `pris_par` (ceux qui s'en occupent). `demande_a` vient de `synchro` seule ; un appareil ne l'écrit jamais.
+- `pris_par` **ne fait que grandir** : un appareil envoie `prend: true` (jamais la liste), et `pousser` ajoute l'identifiant de l'appelant à celle du serveur, sans doublon (`prive.union_ids`) et sans toucher au reste de l'entrée. `synchro` envoie la liste entière, que le serveur réunit à la sienne : une prise faite sur un appareil ne se perd pas. Pas de retrait.
+- Seuls `admin` et `recruteur` avec le droit `edition` sur la liste se positionnent, et sur une demande qui existe (contrôles 106 à 112).
+
 ## Effectifs (`public.effectifs`)
 
 - Écrits par `synchro` seul, lus par tout membre actif. Données **privées** : jamais dans le dépôt, jamais dans `data/` ; l'appareil les garde dans le cache `kavout-donnees` (clé `data/prive/effectifs.json`) et les efface à la déconnexion.

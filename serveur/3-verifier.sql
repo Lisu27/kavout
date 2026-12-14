@@ -1,7 +1,7 @@
 -- KAVOUT : contrôle de la protection. Colle et Run : tout est annulé à la fin, rien ne reste dans la base.
 begin;
 do $$
-declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; ob jsonb; bil jsonb; li jsonb; en jsonb; faux jsonb; m1 bigint; v1 bigint;
+declare a uuid := gen_random_uuid(); r uuid := gen_random_uuid(); d uuid := gen_random_uuid(); s uuid := gen_random_uuid(); l uuid := gen_random_uuid(); y uuid := gen_random_uuid(); n int; x jsonb; ob jsonb; bil jsonb; li jsonb; en jsonb; faux jsonb; m1 bigint; v1 bigint; dm jsonb; ed jsonb;
   e1 text := 'as-00000000-0000-4000-8000-000000000001';
   t bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
 begin
@@ -178,6 +178,38 @@ begin
     jsonb_build_object('type', 'entree', 'data', en || jsonb_build_object('id', 'as-inconnue|' || e1, 'liste', 'as-inconnue'))));
   if n <> 2 or jsonb_array_length(x->'pris') <> 1 or jsonb_array_length(x->'refus') <> 1 then
     raise exception 'ECHEC 64 : un administrateur ne voit ou n''ecrit pas une liste d''un autre, ou ecrit dans une liste inexistante'; end if;
+
+  -- Demande de rapport : « pris_par » ne fait que grandir (union), « demande_a » vient de la synchro seule.
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  dm := jsonb_build_object('id', 'as-essai-demande', 'maj', t, 'nom', 'Rapports', 'par', 'u-essai', 'membres', jsonb_build_object('essai-recruteur', 'edition', 'u-essai', 'edition'));
+  ed := jsonb_build_object('id', 'as-essai-demande|' || e1, 'liste', 'as-essai-demande', 'joueur', e1, 'maj', t, 'interet', 'to_observe', 'note', 'garde', 'demande_a', jsonb_build_array('essai-recruteur', 'ESSAI invalide'), 'pris_par', jsonb_build_array('essai-admin'));
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'liste', 'data', dm), jsonb_build_object('type', 'entree', 'data', ed)));
+  select count(*) into n from public.recs where id = 'as-essai-demande|' || e1 and data->'pris_par' = '["essai-admin"]' and data->'demande_a' = '["essai-recruteur"]';
+  if jsonb_array_length(x->'pris') <> 2 or n <> 1 then raise exception 'ECHEC 106 : la synchro n''ecrit pas la demande (destinataires, pris_par) ou garde un identifiant invalide'; end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', r, 'role', 'authenticated')::text, true);
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'entree', 'data', jsonb_build_object('id', ed->>'id', 'liste', 'as-essai-demande', 'joueur', e1, 'maj', 1, 'prend', true))));
+  select count(*) into n from public.recs where id = ed->>'id' and data->'pris_par' = '["essai-admin", "essai-recruteur"]' and data->>'note' = 'garde' and data->'demande_a' = '["essai-recruteur"]' and not data ? 'prend';
+  if jsonb_array_length(x->'pris') <> 1 or n <> 1 then raise exception 'ECHEC 107 : « je prends » ne s''ajoute pas a pris_par (ou touche au reste de l''entree)'; end if;
+  select r2.maj into m1 from public.recs r2 where r2.id = ed->>'id';
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'entree', 'data', jsonb_build_object('id', ed->>'id', 'liste', 'as-essai-demande', 'joueur', e1, 'maj', 2, 'prend', true))));
+  select count(*) into n from public.recs where id = ed->>'id' and maj = m1 and data->'pris_par' = '["essai-admin", "essai-recruteur"]';
+  if jsonb_array_length(x->'pris') <> 1 or n <> 1 then raise exception 'ECHEC 108 : « je prends » deux fois change l''entree'; end if;
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'entree', 'data', ed || jsonb_build_object('maj', t + 50, 'note', 'neuf', 'pris_par', jsonb_build_array('essai-intrus'), 'demande_a', '[]'::jsonb))));
+  select count(*) into n from public.recs where id = ed->>'id' and data->>'note' = 'neuf' and data->'pris_par' = '["essai-admin", "essai-recruteur"]' and data->'demande_a' = '["essai-recruteur"]';
+  if jsonb_array_length(x->'pris') <> 1 or n <> 1 then raise exception 'ECHEC 109 : un appareil reecrit pris_par ou demande_a'; end if;
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'entree', 'data', jsonb_build_object('id', 'as-essai-demande|autre', 'liste', 'as-essai-demande', 'joueur', 'autre', 'maj', t, 'prend', true))));
+  select count(*) into n from public.recs where id = 'as-essai-demande|autre';
+  if jsonb_array_length(x->'refus') <> 1 or n <> 0 then raise exception 'ECHEC 110 : « je prends » cree une demande qui n''existe pas'; end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', l, 'role', 'authenticated')::text, true);
+  begin perform public.pousser(jsonb_build_array(jsonb_build_object('type', 'entree', 'data', jsonb_build_object('id', ed->>'id', 'liste', 'as-essai-demande', 'joueur', e1, 'maj', t + 60, 'prend', true))));
+    raise exception 'ECHEC 111 : un lecteur se positionne sur une demande'; exception when insufficient_privilege then null; end;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', y, 'role', 'authenticated')::text, true);
+  x := public.pousser(jsonb_build_array(jsonb_build_object('type', 'entree', 'data', ed || jsonb_build_object('maj', t + 100, 'pris_par', jsonb_build_array('essai-admin', 'essai-autre')))));
+  select count(*) into n from public.recs where id = ed->>'id' and data->'pris_par' = '["essai-admin", "essai-recruteur", "essai-autre"]';
+  if jsonb_array_length(x->'pris') <> 1 or n <> 1 then raise exception 'ECHEC 112 : la synchro perd une prise faite sur un appareil (pas d''union)'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', l, 'role', 'authenticated')::text, true);
   select count(*) into n from public.recs where type in ('liste', 'entree');
   if n <> 2 then raise exception 'ECHEC 65 : un lecteur ne voit pas exactement les listes dont il est membre'; end if;
@@ -355,4 +387,4 @@ begin
   perform set_config('role', 'postgres', true);
 end $$;
 rollback;
-select 'Protection verifiee : 105 controles reussis' as resultat;
+select 'Protection verifiee : 112 controles reussis' as resultat;
