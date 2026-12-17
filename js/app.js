@@ -9,7 +9,8 @@ import { NOTES, COULEURS, rangNote, ETIQUETTES, OBSERVATION, INTERET, ancienStat
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'), panneau = $('#panneau');
 const sansFiltre = () => ({ q: '', niveau: '', potentiel: '', observation: '', interet: '', poste: '' });
-const etat = { comp: 'l2', jour: null, q: '', mode: 'observer', cote: 'dom', pan: null, j: sansFiltre(), edition: null, attente: false };
+const retourLien = K.retourEnErreur();
+const etat = { comp: 'l2', jour: null, q: '', mode: 'observer', cote: 'dom', pan: null, j: sansFiltre(), edition: null, attente: false, oubli: retourLien ? 'form' : null, info: retourLien };
 const NAV = [['accueil', 'Accueil'], ['matchs', 'Matchs'], ['joueurs', 'Joueurs'], ['listes', 'Listes'], ['reglages', 'Réglages']];
 const route = () => { const [p, ...r] = location.hash.slice(2).split('/'); return { p: p || 'accueil', id: r.map(decodeURIComponent).join('/') }; };
 const lien = (p, id) => `#/${p}${id ? '/' + encodeURIComponent(id) : ''}`;
@@ -466,7 +467,10 @@ async function majEquipe() { await K.chargerEquipe(); const n = $('#equipe'); if
 const montrerPasse = (nom, email, p) => { ouvrirPanneau(`<header class="pj"><div><h2>À transmettre à ${e(nom)}</h2></div><button class="b clair" data-a="fermer">Fermer</button></header><div class="pc"><p>Donne ces deux informations de vive voix ou par message privé. Le mot de passe sera changé à la première connexion et ne sera plus affiché.</p><dl class="acces"><dt>Adresse</dt><dd>${e(email || '')}</dd><dt>Mot de passe de départ</dt><dd>${e(p)}</dd></dl></div>`); };
 const dessin = () => `<aside class="po-g"><img src="assets/eag.png" alt="En Avant Guingamp"><p><b>Kavout</b><span>Cellule recrutement</span></p></aside>`;
 const porte = (titre, texte, champs) => `<div class="porte">${dessin()}<main class="po-d"><form data-f="${champs.f}" novalidate><h1>${titre}</h1><p>${texte}</p>${champs.html}<p class="erreur" role="alert" hidden></p><button class="b rouge">${champs.b}</button>${champs.plus || ''}</form></main></div>`;
-const pageConnexion = () => porte('Connexion', K.etat.bloque ? e(K.etat.bloque) : 'Accès réservé à la cellule recrutement.', { f: 'connexion', b: 'Se connecter', html: '<label>Adresse e-mail<input name="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"></label><label>Mot de passe<input name="passe" type="password" required autocomplete="current-password"></label>', plus: '<p class="aide">Mot de passe oublié : demande-en un nouveau à l\'administrateur.</p>' });
+const pageConnexion = () => porte('Connexion', K.etat.bloque ? e(K.etat.bloque) : etat.oubli === 'fait' ? 'Mot de passe changé. Connecte-toi avec le nouveau.' : 'Accès réservé à la cellule recrutement.', { f: 'connexion', b: 'Se connecter', html: '<label>Adresse e-mail<input name="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"></label><label>Mot de passe<input name="passe" type="password" required autocomplete="current-password"></label>', plus: '<button type="button" class="lien" data-a="oubli">Mot de passe oublié ?</button>' });
+const pageOubli = () => porte('Mot de passe oublié', etat.info ? e(etat.info) : 'Écris ton adresse e-mail : si elle a un compte, tu reçois un lien pour choisir un nouveau mot de passe.', { f: 'oubli', b: 'Envoyer le lien', html: '<label>Adresse e-mail<input name="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"></label>', plus: '<button type="button" class="lien" data-a="retourConnexion">Retour à la connexion</button>' });
+const pageOubliOk = () => porte('Regarde tes e-mails', 'Si cette adresse a un compte, un lien arrive dans quelques minutes. Pense aux courriers indésirables. Le lien ne sert qu\'une fois.', { f: 'retour', b: 'Retour à la connexion', html: '' });
+const pageRecup = () => porte('Nouveau mot de passe', 'Choisis ton nouveau mot de passe, 10 caractères au moins.', { f: 'recup', b: 'Enregistrer', html: '<label>Nouveau mot de passe<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>' });
 const pagePasse = () => porte('Ton mot de passe', 'Première connexion : choisis ton propre mot de passe, 10 caractères au moins.', { f: 'passe', b: 'Enregistrer', html: '<label>Nouveau mot de passe<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>', plus: '<button type="button" class="lien" data-a="deconnexion">Me déconnecter</button>' });
 const pageReseau = () => porte('Reconnexion nécessaire', 'Cet appareil n\'a pas contacté la cellule depuis 30 jours. Connecte-toi à internet : tes notes sont gardées.', { f: 'reseau', b: 'Réessayer', html: '' });
 function pageBienvenue() {
@@ -476,7 +480,7 @@ function pageBienvenue() {
 /* ------------------------------------------------------------ rendu */
 let derniere = '';
 function rendre() {
-  const seuil = K.actif() ? (!K.connecte() ? pageConnexion : K.membre().doit_changer ? pagePasse : K.perime() ? pageReseau : null) : !S.moi() ? pageBienvenue : null;
+  const seuil = K.actif() && K.recuperation() ? pageRecup : K.actif() ? (!K.connecte() ? (etat.oubli === 'form' ? pageOubli : etat.oubli === 'envoye' ? pageOubliOk : pageConnexion) : K.membre().doit_changer ? pagePasse : K.perime() ? pageReseau : null) : !S.moi() ? pageBienvenue : null;
   if (seuil) { if (!panneau.hidden) { panneau.hidden = true; panneau.innerHTML = ''; etat.pan = null; document.body.classList.remove('fige'); } if (app.dataset.porte !== seuil.name + K.etat.bloque) { app.dataset.porte = seuil.name + K.etat.bloque; app.className = 'plein'; app.innerHTML = seuil(); } return; }
   delete app.dataset.porte;
   app.className = '';
@@ -557,6 +561,7 @@ const mid = () => route().id;
 const demander = (titre, champs, ok, valider = 'Enregistrer') => { ouvrirPanneau(`<header class="pj"><div><h2>${titre}</h2></div><button class="b clair" data-a="fermer">Fermer</button></header><form class="pc champs une" data-f="demande">${champs}<button class="b rouge">${valider}</button></form>`); demander.ok = ok; $('.feuillet input,.feuillet textarea')?.focus(); };
 const A = {
   fermer, imprimer: () => print(),
+  oubli: () => { etat.oubli = 'form'; etat.info = ''; rendre(); }, retourConnexion: () => { etat.oubli = null; etat.info = ''; rendre(); },
   comp: v => { etat.comp = v; etat.jour = null; etat.q = ''; rendre(); suivreScores().then(x => x && rendreDoux()); }, jour: v => { etat.jour = +v; rendre(); suivreScores().then(x => x && rendreDoux()); },
   mode: v => { etat.mode = v; rendre(); }, cote: v => { etat.cote = v; rendre(); },
   filtreNiveau: v => { etat.j = { ...sansFiltre(), niveau: v }; location.hash = '#/joueurs'; },
@@ -723,11 +728,18 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('submit', async ev => {
   ev.preventDefault(); const f = ev.target, d = Object.fromEntries(new FormData(f)), quoi = f.dataset.f;
-  if (['connexion', 'passe', 'reseau'].includes(quoi)) {
+  if (quoi === 'retour') { etat.oubli = null; rendre(); return; }
+  if (['connexion', 'passe', 'reseau', 'oubli', 'recup'].includes(quoi)) {
     const z = $('.erreur', f), b = $('button.rouge', f), dit = t => { z.textContent = t; z.hidden = !t; }; if (b.disabled) return; dit(''); b.disabled = true;
     let t = '';
     if (quoi === 'connexion') { t = !d.email.trim() || !d.passe ? 'Remplis les deux champs.' : await K.connexion(d.email, d.passe, nom => confirm(`Cet appareil contient déjà des notes de « ${nom} ». Les rattacher à ce compte ? Sinon elles seront effacées.`)); if (!t) { location.hash = '#/accueil'; } }
     if (quoi === 'passe') t = d.p1.length < 10 ? '10 caractères au moins.' : d.p1 !== d.p2 ? 'Les deux mots de passe sont différents.' : await K.changerPasse(d.p1);
+    if (quoi === 'oubli') { t = /^\S+@\S+\.\S+$/.test(d.email.trim()) ? await K.demanderRecuperation(d.email) : 'Adresse e-mail incorrecte.'; if (!t) { etat.oubli = 'envoye'; b.disabled = false; rendre(); return; } }
+    if (quoi === 'recup') {
+      t = d.p1.length < 10 ? '10 caractères au moins.' : d.p1 !== d.p2 ? 'Les deux mots de passe sont différents.' : await K.nouveauPasseRecup(d.p1);
+      if (t === K.EXPIRE) { etat.oubli = 'form'; etat.info = 'Ce lien a expiré ou a déjà servi. Demande-en un nouveau.'; b.disabled = false; rendre(); return; }
+      if (!t) { etat.oubli = 'fait'; b.disabled = false; rendre(); return; }
+    }
     if (quoi === 'reseau') { await K.synchroniser(); if (K.perime()) t = 'Pas encore de réponse du serveur.'; }
     b.disabled = false; if (t) { dit(t); return; } await naviguer(); actualiser(); return;
   }

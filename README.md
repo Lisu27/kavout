@@ -31,6 +31,11 @@ La clé BSD est unique pour la cellule et reste dans le coffre du serveur : pers
     Transmets le mot de passe de départ : il est changé à la première connexion.
 
 Réglages > Comptes de la cellule permet de couper un accès (l'appareil est effacé à sa prochaine connexion), de donner un nouveau mot de passe ou de nommer un second administrateur.
+
+**Mot de passe oublié** : le lien « Mot de passe oublié ? » de l'écran de connexion envoie un courrier avec un lien à usage unique (il ouvre Kavout sur « Nouveau mot de passe »). Pour qu'il marche, dans Supabase :
+- **Authentication > URL Configuration** : **Site URL** = l'adresse du site (`https://ton-compte.github.io/kavout/`) et la même dans **Redirect URLs**. Sans cela, le lien renvoie vers une mauvaise adresse.
+- **Courriers** : l'envoi par défaut de Supabase est très limité et réservé aux adresses de l'équipe du projet. Pour toute la cellule, configurer un envoi propre (**Authentication > SMTP Settings**).
+- Le courrier part de Supabase : vérifier le texte du modèle « Reset Password » (**Authentication > Email Templates**), il doit contenir `{{ .ConfirmationURL }}`.
 Un recruteur ne peut ni modifier ni effacer l'avis d'un autre ; la base garde les versions remplacées (table `prive.historique`).
 
 Compte « lecteur », pour qu'une autre application du club lise le carnet sans jamais pouvoir y écrire (il ne sert pas à ouvrir Kavout) :
