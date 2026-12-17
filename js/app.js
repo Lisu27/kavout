@@ -359,21 +359,6 @@ const tourner = (t, x) => { const r = { ...t }; r[x] = r[x] > 0 ? -1 : r[x] < 0 
 function majObs(v) { const { mid, jid } = etat.pan; retenir(mid, jid); S.poser('obs', obsId(mid, jid), { match: mid, joueur: jid, par: moiId(), parNom: S.moi().nom, ...v }); }
 
 /* ------------------------------------------------------------ JOUEURS */
-/** Fiches qui semblent être le même joueur : nom voisin (memeNom) et même club, ou club encore inconnu. La fiche gardée est la plus « officielle » (as-, puis bsd-), puis la plus fournie. */
-function doublons() {
-  const js = S.tous('joueur'), nb = id => S.tous('obs').filter(o => o.joueur === id).length + S.tous('eval').filter(o => o.joueur === id).length;
-  const clubOk = (a, b) => !a.club || !b.club || S.slug(a.club) === S.slug(b.club), rang = id => id.startsWith('as-') ? 0 : id.startsWith('bsd-') ? 1 : 2;
-  const vus = new Set(), groupes = [];
-  for (const a of js) {
-    if (vus.has(a.id)) continue;
-    const g = js.filter(b => b.id === a.id || (!vus.has(b.id) && memeNom(a.nom, b.nom) && clubOk(a, b))); if (g.length < 2) continue;
-    g.forEach(x => vus.add(x.id)); g.sort((x, y) => rang(x.id) - rang(y.id) || nb(y.id) - nb(x.id) || x.nom.length - y.nom.length);
-    const touches = id => [S.lire('joueur', id), ...S.tous('obs').filter(o => o.joueur === id), ...S.tous('eval').filter(o => o.joueur === id)];
-    groupes.push({ cle: g[0].id, garde: g[0], autres: g.slice(1), libre: K.admin() || g.every(x => touches(x.id).every(y => !y?.par || y.par === moiId())) });
-  }
-  return groupes;
-}
-const bandeauDoublons = () => { const g = doublons().filter(x => x.libre); return g.length ? `<section class="bandeau doublons"><p><b>${g.length} joueur${g.length > 1 ? 's' : ''} ${g.length > 1 ? 'ont' : 'a'} plusieurs fiches.</b> Les observations et évaluations seront réunies sur une seule fiche.</p>${g.map(x => `<div class="dbl"><span>${[x.garde, ...x.autres].map(j => `${e(j.nom)}${j.club ? ' <small>' + e(j.club) + '</small>' : ''}`).join(' = ')}</span><button class="b" data-a="reunirFiches" data-v="${e(x.cle)}">Réunir</button></div>`).join('')}${g.length > 1 ? '<button class="b rouge" data-a="reunirFiches" data-v="*">Tout réunir</button>' : ''}</section>` : ''; };
 function pageJoueurs() {
   const f = etat.j, q = S.slug(f.q);
   const l = S.tous('joueur').map(j => ({ j, c: courant(j.id), o: observationDe(j), n: S.tous('obs').filter(o => o.joueur === j.id).length }))
@@ -384,7 +369,7 @@ function pageJoueurs() {
   const lettres = nom => Object.fromEntries(Object.keys(COULEURS).map(x => [x, `${nom} ${x}`]));
   return entete('Base de la cellule', 'Joueurs', `<button class="b" data-a="csv">Exporter (Excel)</button><button class="b rouge" data-a="nouveauJoueur">Nouvelle fiche joueur</button>`)
     + `<div class="filtres"><input type="search" id="qj" placeholder="Nom ou club" value="${e(f.q)}" data-i="qJoueur" aria-label="Chercher un joueur">${tri('niveau', lettres('Niveau'), 'Tous les niveaux')}${tri('potentiel', lettres('Potentiel'), 'Tous les potentiels')}${tri('observation', OBSERVATION, 'Toutes les observations')}${tri('interet', INTERET, 'Tous les intérêts')}${tri('poste', POSTES, 'Tous les postes')}</div>
-    ${bandeauDoublons()}<div id="corps">${l.length ? `<p class="aide">${l.length} joueur${l.length > 1 ? 's' : ''}</p><div class="carte tj"><div class="tj-l tj-h" aria-hidden="true"><span>Joueur</span><span>Poste</span><span>Niveau</span><span>Statut</span><span>Né en</span><span>Contrat</span><span>Matchs</span></div>${l.map(x => carteJoueur(x.j, x.c, x.o, x.n)).join('')}</div>` : vide(S.tous('joueur').length ? 'Aucun joueur ne correspond à ces filtres.' : 'Les joueurs que tu observes arrivent ici. Tu peux aussi créer une fiche directement.')}</div>`;
+    <div id="corps">${l.length ? `<p class="aide">${l.length} joueur${l.length > 1 ? 's' : ''}</p><div class="carte tj"><div class="tj-l tj-h" aria-hidden="true"><span>Joueur</span><span>Poste</span><span>Niveau</span><span>Statut</span><span>Né en</span><span>Contrat</span><span>Matchs</span></div>${l.map(x => carteJoueur(x.j, x.c, x.o, x.n)).join('')}</div>` : vide(S.tous('joueur').length ? 'Aucun joueur ne correspond à ces filtres.' : 'Les joueurs que tu observes arrivent ici. Tu peux aussi créer une fiche directement.')}</div>`;
 }
 const carteJoueur = (j, c, o, n) => `<a class="tj-l" href="${lien('joueur', j.id)}"><span class="tj-j">${photo(j)}<span><b>${e(j.nom)}</b><small>${e(j.club || 'Club à préciser')}</small></span></span><span class="tj-p">${e(POSTES[j.poste] || '')}</span><span class="tj-q">${c.niveau || c.potentiel ? `<b>${e(c.niveau || '–')}</b><small>Potentiel ${e(c.potentiel || '–')}</small>` : `<small>${ancienAvis(c) || 'À évaluer'}</small>`}</span><span class="tj-a"><span class="pastille note">${INTERET[interetDe(j) === 'none' ? '' : j.interet] || OBSERVATION[o] || ''}</span></span><span class="tj-x">${e(j.naissance || '')}</span><span class="tj-x">${e(j.contrat || '')}</span><span class="tj-n">${n}<small> match${n > 1 ? 's' : ''}</small></span></a>`;
 
@@ -633,7 +618,6 @@ const A = {
   evEtiq: v => { const id = mid(); majEval(id, { etiquettes: basculer(S.lire('eval', [id, moiId()].join('|'))?.etiquettes, v) }); rendre(); },
   evTag: v => { const id = mid(), x = S.lire('eval', [id, moiId()].join('|')); majEval(id, { tags: tourner(x?.tags || {}, v) }); rendre(); },
   photoOter: () => { S.poser('joueur', mid(), { photo: '' }); rendre(); },
-  reunirFiches: v => { const g = doublons().filter(x => x.libre && (v === '*' || x.cle === v)); g.forEach(x => x.autres.forEach(a => S.regrouper(a.id, x.garde.id))); toast(g.length ? `${g.length} joueur${g.length > 1 ? 's' : ''} réuni${g.length > 1 ? 's' : ''}` : 'Rien à réunir'); rendre(); },
   regrouper: () => { const id = mid(), l = S.tous('joueur').filter(j => j.id !== id).sort((a, b) => a.nom.localeCompare(b.nom)); demander('Fusionner un doublon', `<p class="aide">Les observations et évaluations de l'autre fiche rejoignent celle-ci.</p><label>Autre fiche du même joueur<select name="autre" required>${options(Object.fromEntries(l.map(j => [j.id, `${j.nom}${j.club ? ' (' + j.club + ')' : ''}`])), '', 'Choisir')}</select></label>`, d => { S.regrouper(d.autre, id); toast('Fiches fusionnées'); }, 'Fusionner'); },
   supprimerJoueur: () => { const id = mid(); if (!confirm('Supprimer la fiche, les évaluations et les observations de ce joueur ?')) return; S.tous('obs').filter(o => o.joueur === id).forEach(o => S.retirer('obs', o.id)); S.tous('eval').filter(o => o.joueur === id).forEach(o => S.retirer('eval', o.id)); retirerEntrees(j => j === id); S.retirer('joueur', id); location.hash = '#/joueurs'; },
   nouvelleListe: () => demander('Créer une liste', '<label>Nom de la liste<input name="nom" required placeholder="Latéral gauche, mercato d\'hiver"></label><label>Poste recherché<input name="besoin"></label><label>Échéance<input type="date" name="echeance"></label>', d => { location.hash = lien('liste', creerListe(d)); }, 'Créer'),
