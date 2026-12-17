@@ -86,6 +86,38 @@ export async function changerPasse(nouveau) {
     ses.membre.doit_changer = false; garderSes(); return '';
   } catch (_) { return 'Pas de réseau : réessaie plus tard.'; }
 }
+/* ---------- mot de passe oublié : un lien par e-mail, valable une fois */
+let recup = null, retourErreur = '';
+export const EXPIRE = 'expire';
+/** Le lien du courrier revient sur le site avec ses jetons après le « # » : on les garde en mémoire seulement et on les retire de l'adresse. */
+(function lireRetour() {
+  if (!actif() || !/(^#|&)(access_token|error)=/.test(location.hash)) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get('type') === 'recovery' && p.get('access_token')) recup = { acces: p.get('access_token'), fin: Date.now() + (+p.get('expires_in') || 3600) * 1000 };
+  else if (p.get('error')) retourErreur = 'Ce lien a expiré ou a déjà servi. Demande-en un nouveau.';
+  else return;
+  history.replaceState(null, '', location.pathname + location.search);
+})();
+export const recuperation = () => recup && Date.now() < recup.fin ? recup : null;
+export const retourEnErreur = () => { const t = retourErreur; retourErreur = ''; return t; };
+/** Demande le courrier. Le serveur répond pareil que l'adresse ait un compte ou non : on ne le devine pas. */
+export async function demanderRecuperation(email) {
+  try {
+    const r = await appel('/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { methode: 'POST', corps: { email: email.trim().toLowerCase() } });
+    if (r.status === 429) return 'Trop de demandes : attends quelques minutes.';
+    return r.ok ? '' : 'Le serveur de la cellule ne répond pas. Réessaie dans un instant.';
+  } catch (_) { return 'Pas de réseau : la demande a besoin d\'internet.'; }
+}
+/** Enregistre le nouveau mot de passe avec le jeton du lien. Ne connecte pas : on se connecte ensuite normalement. */
+export async function nouveauPasseRecup(nouveau) {
+  const r0 = recuperation(); if (!r0) return EXPIRE;
+  try {
+    const r = await appel('/auth/v1/user', { methode: 'PUT', corps: { password: nouveau }, jeton: r0.acces });
+    if (r.status === 401 || r.status === 403) { recup = null; return EXPIRE; }
+    if (!r.ok) { const d = await json(r).catch(() => ({})); return /same/i.test(d.error_code || d.msg || '') ? 'Choisis un mot de passe différent de l\'ancien.' : 'Mot de passe refusé : plus long ou plus varié.'; }
+    recup = null; return '';
+  } catch (_) { return 'Pas de réseau : réessaie plus tard.'; }
+}
 /** Données privées gardées sur l'appareil : feuilles BSD et effectifs. */
 async function oublierFeuilles() { E.oublier(); try { const c = await caches.open('kavout-donnees'); for (const k of await c.keys()) if (/\/data\/(bsd|prive)\//.test(k.url)) await c.delete(k); } catch (_) { /* ignoré */ } }
 /** Efface tout de l'appareil. */
