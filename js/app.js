@@ -18,6 +18,10 @@ const moiId = () => S.moi()?.id;
 const fichePhoto = j => ({ ...j, photo: S.lire('joueur', j.id)?.photo });
 const parDate = (a, b) => (a.date || '9').localeCompare(b.date || '9');
 const recent = (a, b) => b.maj - a.maj;
+/** Du match le plus proche au plus lointain (date puis heure) ; sans date, à la fin. */
+const parHeure = (a, b) => (Date.parse(a.date) || 8.64e15) - (Date.parse(b.date) || 8.64e15);
+/** Mes matchs favoris : ceux que j'ai marqués « j'y vais » (même donnée que « Je vais à ce match »). */
+const favoris = () => S.tous('suivi').filter(s => s.prevu && s.par === moiId()).map(s => match(s.id.split('|')[0])).filter(Boolean);
 
 function toast(t) { const n = $('#toast'); n.textContent = t; n.classList.add('vu'); clearTimeout(toast.m); toast.m = setTimeout(() => n.classList.remove('vu'), 2600); }
 addEventListener('kavout-plein', () => toast("Mémoire de l'appareil pleine : exporte ton carnet puis allège-le."));
@@ -83,7 +87,8 @@ function ligneMatch(m) {
   const score = m.sd != null && m.se != null ? `<b class="score">${m.sd}<i>-</i>${m.se}</b>` : `<b class="score h">${heure(m.date) || '–'}</b>`;
   const st = m.st === 'encours' ? '<span class="direct">En direct</span>' : m.st === 'reporte' ? '<span class="gris">Reporté</span>' : m.st === 'annule' ? '<span class="gris">Annulé</span>'
     : (m.feuille === 'complete' || S.lire('feuille', m.id)?.dom) ? '<span class="ok">Feuille prête</span>' : m.feuille === 'partielle' ? '<span class="ok">Feuille partielle</span>' : '';
-  return `<a class="lm" href="${lien('match', m.id)}"><span class="eq d">${e(m.dom.nom)}${logo(m.dom)}</span>${score}<span class="eq">${logo(m.ext)}${e(m.ext.nom)}</span><span class="lm-info">${st}${n ? `<em>${n} joueur${n > 1 ? 's' : ''} observé${n > 1 ? 's' : ''}</em>` : ''}</span></a>`;
+  const fav = !!suivi(m.id).prevu;
+  return `<div class="lmw"><a class="lm" href="${lien('match', m.id)}"><span class="eq d">${e(m.dom.nom)}${logo(m.dom)}</span>${score}<span class="eq">${logo(m.ext)}${e(m.ext.nom)}</span><span class="lm-info">${st}${n ? `<em>${n} joueur${n > 1 ? 's' : ''} observé${n > 1 ? 's' : ''}</em>` : ''}</span></a><button class="etoile" data-a="favori" data-v="${e(m.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}" title="${fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${fav ? '★' : '☆'}</button></div>`;
 }
 
 /* ------------------------------------------------------------ ACCUEIL */
@@ -92,7 +97,7 @@ function pageAccueil() {
   const avenir = ms.filter(m => cleJour(m.date) >= auj && m.date);
   const eag = ms.filter(m => [m.dom.nom, m.ext.nom].some(n => /guingamp/i.test(n)) && m.comp === 'l2');
   const prochain = eag.find(m => m.st !== 'fini' && m.date && new Date(m.date) > Date.now() - 108e5);
-  const mesSuivis = S.tous('suivi').filter(s => s.prevu && s.par === moiId()).map(s => match(s.id.split('|')[0])).filter(m => m && cleJour(m.date) >= auj).sort(parDate);
+  const mesSuivis = favoris().filter(m => cleJour(m.date) >= auj).sort(parHeure);
   const toutes = S.tous('obs').sort(recent), obs = toutes.slice(0, 5), joueurs = S.tous('joueur');
   const niveaux = joueurs.map(j => courant(j.id).niveau[0]), compte = Object.keys(COULEURS).map(l => [l, niveaux.filter(x => x === l).length]), n = l => compte.find(x => x[0] === l)[1];
   const max = Math.max(1, ...compte.map(x => x[1])), mois = toutes.filter(o => o.maj > Date.now() - 2592e6).length;
@@ -103,10 +108,10 @@ function pageAccueil() {
   return `${astuce()}<header class="tete"><div><h1>Degemer mat, ${e(S.moi().nom.split(' ')[0])}</h1><p class="sur">${jour(new Date())}</p></div><div class="actions"><a class="b" href="#/matchs">Ouvrir un match</a><button class="b rouge" data-a="nouveauJoueur">Nouvelle fiche joueur</button></div></header>
   <div class="une">
     ${prochain ? `<a class="prochain" href="${lien('match', prochain.id)}"><span class="pr-t">Prochain match d'En Avant</span><span class="pr-a"><span>${logo(prochain.dom, 'g')}<b>${e(prochain.dom.nom)}</b></span><i>${heure(prochain.date) || '–'}</i><span>${logo(prochain.ext, 'g')}<b>${e(prochain.ext.nom)}</b></span></span><span class="pr-d">${jour(prochain.date)} · ${e(comp(prochain.comp).nom)}${prochain.j ? `, journée ${prochain.j}` : ''}</span></a>` : ''}
-    <div class="kpis">${kpi(joueurs.length, joueurs.length > 1 ? 'joueurs suivis' : 'joueur suivi', 'data-a="filtreNiveau" data-v=""', '#/joueurs')}${kpi(n('A'), 'de niveau A', 'data-a="filtreNiveau" data-v="A"', '#/joueurs')}${kpi(mois, 'observations en 30 jours', '', '#/matchs')}${kpi(mesSuivis.length, mesSuivis.length > 1 ? 'déplacements prévus' : 'déplacement prévu', '', '#/matchs')}</div>
+    <div class="kpis">${kpi(joueurs.length, joueurs.length > 1 ? 'joueurs suivis' : 'joueur suivi', 'data-a="filtreNiveau" data-v=""', '#/joueurs')}${kpi(n('A'), 'de niveau A', 'data-a="filtreNiveau" data-v="A"', '#/joueurs')}${kpi(mois, 'observations en 30 jours', '', '#/matchs')}${kpi(mesSuivis.length, mesSuivis.length > 1 ? 'matchs favoris' : 'match favori', 'data-a="voirFavoris"', '#/matchs')}</div>
   </div>
   <div class="deux"><div>
-    ${mesSuivis.length ? `<section><h2>Mes prochains déplacements</h2><div class="carte">${mesSuivis.slice(0, 6).map(m => `<p class="date-mini">${jour(m.date)} · ${e(comp(m.comp).nom)}</p>${ligneMatch(m)}`).join('')}</div></section>` : ''}
+    ${mesSuivis.length ? `<section><h2>Mes matchs favoris</h2><div class="carte">${mesSuivis.slice(0, 6).map(m => `<p class="date-mini">${jour(m.date)} · ${heure(m.date) ? heure(m.date) + ' · ' : ''}${e(comp(m.comp).nom)}</p>${ligneMatch(m)}`).join('')}</div>${mesSuivis.length > 6 ? `<p class="aide"><a href="#/matchs" data-a="voirFavoris">Voir mes ${mesSuivis.length} matchs favoris</a></p>` : ''}</section>` : ''}
     ${jours.map(bloc).join('') || `<section><h2>Prochains matchs</h2>${vide(D.erreur ? 'Les calendriers ne sont pas encore disponibles. Ton carnet, lui, fonctionne.' : 'Aucun match à venir.')}</section>`}
   </div><aside>
     <section><h2>Niveaux vus par la cellule</h2><div class="carte barres">${compte.map(([l, n]) => `<a href="#/joueurs" data-a="filtreNiveau" data-v="${l}"><span>Niveau ${l}</span><i><u style="width:${n / max * 100}%;background:${COULEURS[l]}"></u></i><b>${n}</b></a>`).join('')}</div></section>
@@ -125,9 +130,10 @@ function ligneObs(o, avecNom) {
 /* ------------------------------------------------------------ MATCHS */
 function pageMatchs() {
   const ms = matchs().sort(parDate);
+  const nbFav = favoris().filter(m => cleJour(m.date) >= cleJour(new Date())).length;
   const pays = {}; D.comps.forEach(c => (pays[c.pays] ||= []).push(c));
   const onglets = Object.entries(pays).map(([p, l]) => `<div class="pays"><span>${e(p)}</span><div>${l.map(c => `<button data-a="comp" data-v="${c.id}" aria-pressed="${etat.comp === c.id}">${logoComp(c.id) ? `<img class="lc ${sombreComp(c.id) ? 'sombre' : ''}" src="${e(logoComp(c.id))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}${e(c.nom)}</button>`).join('')}</div></div>`).join('')
-    + `<div class="pays"><span>Autres</span><div><button data-a="comp" data-v="perso" aria-pressed="${etat.comp === 'perso'}">Matchs ajoutés</button></div></div>`;
+    + `<div class="pays"><span>Mes matchs</span><div><button data-a="comp" data-v="favoris" aria-pressed="${etat.comp === 'favoris'}">★ Favoris${nbFav ? ` (${nbFav})` : ''}</button></div></div><div class="pays"><span>Autres</span><div><button data-a="comp" data-v="perso" aria-pressed="${etat.comp === 'perso'}">Matchs ajoutés</button></div></div>`;
   let corps;
   if (etat.q.trim().length > 1) {
     const q = S.slug(etat.q), l = ms.filter(m => S.slug(m.dom.nom + ' ' + m.ext.nom).includes(q));
@@ -135,7 +141,12 @@ function pageMatchs() {
     corps = [['À venir', suite], ['Joués', passes]].filter(x => x[1].length).map(([t, x]) => `<h2>${t}</h2><div class="carte">${x.map(m => `<p class="date-mini">${jour(m.date)} · ${e(comp(m.comp).nom)}</p>${ligneMatch(m)}`).join('')}</div>`).join('') || vide('Aucune équipe de ce nom.');
   } else {
     const l = ms.filter(m => m.comp === etat.comp), js = [...new Set(l.map(m => m.j).filter(Boolean))].sort((a, b) => a - b);
-    if (etat.comp === 'perso') corps = l.length ? `<div class="carte">${l.map(m => `<p class="date-mini">${jour(m.date)}</p>${ligneMatch(m)}`).join('')}</div>` : vide('Coupe, jeunes, match amical : ajoute ici les matchs qui ne sont pas au calendrier.');
+    if (etat.comp === 'favoris') {
+      const f = favoris().sort(parHeure), auj = cleJour(new Date()), avenir = f.filter(m => m.date && cleJour(m.date) >= auj), passes = f.filter(m => !avenir.includes(m)).reverse(), jours = {};
+      avenir.forEach(m => (jours[cleJour(m.date)] ||= []).push(m));
+      corps = f.length ? Object.values(jours).map(x => `<div class="carte"><h3>${jour(x[0].date)}</h3>${x.map(m => `<p class="date-mini">${heure(m.date) ? heure(m.date) + ' · ' : ''}${e(comp(m.comp).nom)}</p>${ligneMatch(m)}`).join('')}</div>`).join('') + (passes.length ? `<h2>Déjà joués</h2><div class="carte">${passes.map(m => `<p class="date-mini">${jour(m.date)} · ${e(comp(m.comp).nom)}</p>${ligneMatch(m)}`).join('')}</div>` : '')
+        : vide('Appuie sur l\'étoile d\'un match pour le retrouver ici, classé par date et par heure.');
+    } else if (etat.comp === 'perso') corps = l.length ? `<div class="carte">${l.map(m => `<p class="date-mini">${jour(m.date)}</p>${ligneMatch(m)}`).join('')}</div>` : vide('Coupe, jeunes, match amical : ajoute ici les matchs qui ne sont pas au calendrier.');
     else {
       if (etat.jour == null || !js.includes(etat.jour)) etat.jour = journeeActuelle(l) ?? js[0];
       const i = js.indexOf(etat.jour), par = {};
@@ -163,7 +174,7 @@ function pageMatch(id) {
   return `<header class="tableau"><div class="tableau-haut"><a href="#/matchs">${e(comp(m.comp).nom)}${m.j ? ` · Journée ${m.j}` : ''}</a><span>${jour(m.date)}${heure(m.date) ? ', ' + heure(m.date) : ''}${m.stade ? ' · ' + e(m.stade) : ''}</span></div>
     <div class="affiche"><span class="eq d"><b>${e(m.dom.nom)}</b>${logo(m.dom, 'g')}</span>${m.sd == null && m.se == null ? `<strong class="hr">${heure(m.date) || '–'}</strong>` : `<strong>${m.sd ?? '–'}<i>${m.st === 'encours' ? 'direct' : ''}</i>${m.se ?? '–'}</strong>`}<span class="eq">${logo(m.ext, 'g')}<b>${e(m.ext.nom)}</b></span></div>
     <div class="chrono"><span id="minute">${mn ? mn.txt : ''}</span>${etapes.map(([v, n]) => `<button class="b ajonc" data-a="chrono" data-v="${v}">${n}</button>`).join('')}
-      <button class="b clair" data-a="prevu" aria-pressed="${!!s.prevu}">${s.prevu ? 'Dans mes déplacements' : 'Je vais à ce match'}</button></div></header>
+      <button class="b clair" data-a="prevu" aria-pressed="${!!s.prevu}">${s.prevu ? '★ Dans mes favoris' : '☆ Ajouter aux favoris'}</button></div></header>
   <div class="barre"><div class="seg" role="group" aria-label="Mode">${[['observer', 'Observer'], ['terrain', 'Terrain'], ['forme', 'À surveiller'], ['bilan', `Bilan${nbObs ? ` (${nbObs})` : ''}`], ['corriger', 'Corriger la feuille']].map(([v, n]) => `<button data-a="mode" data-v="${v}" aria-pressed="${etat.mode === v}">${n}</button>`).join('')}</div>
     ${f.source && !f.probable && f.dom.joueurs.length && !Object.values(f.corr).some(Boolean) ? `<span class="aide">Composition officielle reçue ${ilya(f.maj)}</span>` : ''}</div>
   ${f.probable && !f.corr.dom && !f.corr.ext ? '<p class="bandeau">Composition probable, estimée par la source. L\'officielle la remplace dans l\'heure avant le match.</p>' : ''}${B.couvert(m) && B.etat.erreur ? `<p class="bandeau">${e(B.etat.erreur)}</p>` : ''}
@@ -469,11 +480,13 @@ async function majEquipe() { await K.chargerEquipe(); const n = $('#equipe'); if
 const montrerPasse = (nom, email, p) => { ouvrirPanneau(`<header class="pj"><div><h2>À transmettre à ${e(nom)}</h2></div><button class="b clair" data-a="fermer">Fermer</button></header><div class="pc"><p>Donne ces deux informations de vive voix ou par message privé. Le mot de passe sera changé à la première connexion et ne sera plus affiché.</p><dl class="acces"><dt>Adresse</dt><dd>${e(email || '')}</dd><dt>Mot de passe de départ</dt><dd>${e(p)}</dd></dl></div>`); };
 const dessin = () => `<aside class="po-g"><img src="assets/eag.png" alt="En Avant Guingamp"><p><b>Kavout</b><span>Cellule recrutement</span></p></aside>`;
 const porte = (titre, texte, champs) => `<div class="porte">${dessin()}<main class="po-d"><form data-f="${champs.f}" novalidate><h1>${titre}</h1><p>${texte}</p>${champs.html}<p class="erreur" role="alert" hidden></p><button class="b rouge">${champs.b}</button>${champs.plus || ''}</form></main></div>`;
+/** Champ adresse invisible : le gestionnaire de mots de passe sait ainsi à quel compte rattacher le nouveau mot de passe. */
+const champNom = email => email ? `<input class="nom-cache" type="text" name="email" value="${e(email)}" autocomplete="username" readonly tabindex="-1" aria-hidden="true">` : '';
 const pageConnexion = () => porte('Connexion', K.etat.bloque ? e(K.etat.bloque) : etat.oubli === 'fait' ? 'Mot de passe changé. Connecte-toi avec le nouveau.' : 'Accès réservé à la cellule recrutement.', { f: 'connexion', b: 'Se connecter', html: '<label>Adresse e-mail<input name="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"></label><label>Mot de passe<input name="passe" type="password" required autocomplete="current-password"></label>', plus: '<button type="button" class="lien" data-a="oubli">Mot de passe oublié ?</button>' });
 const pageOubli = () => porte('Mot de passe oublié', etat.info ? e(etat.info) : 'Écris ton adresse e-mail : si elle a un compte, tu reçois un lien pour choisir un nouveau mot de passe.', { f: 'oubli', b: 'Envoyer le lien', html: '<label>Adresse e-mail<input name="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"></label>', plus: '<button type="button" class="lien" data-a="retourConnexion">Retour à la connexion</button>' });
 const pageOubliOk = () => porte('Regarde tes e-mails', 'Si cette adresse a un compte, un lien arrive dans quelques minutes. Pense aux courriers indésirables. Le lien ne sert qu\'une fois.', { f: 'retour', b: 'Retour à la connexion', html: '' });
-const pageRecup = () => porte('Nouveau mot de passe', 'Choisis ton nouveau mot de passe, 10 caractères au moins.', { f: 'recup', b: 'Enregistrer', html: '<label>Nouveau mot de passe<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>' });
-const pagePasse = () => porte('Ton mot de passe', 'Première connexion : choisis ton propre mot de passe, 10 caractères au moins.', { f: 'passe', b: 'Enregistrer', html: '<label>Nouveau mot de passe<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>', plus: '<button type="button" class="lien" data-a="deconnexion">Me déconnecter</button>' });
+const pageRecup = () => porte('Nouveau mot de passe', 'Choisis ton nouveau mot de passe, 10 caractères au moins.', { f: 'recup', b: 'Enregistrer', html: champNom(K.recuperation()?.email) + '<label>Nouveau mot de passe<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>' });
+const pagePasse = () => porte('Ton mot de passe', 'Première connexion : choisis ton propre mot de passe, 10 caractères au moins.', { f: 'passe', b: 'Enregistrer', html: champNom(K.membre()?.email) + '<label>Nouveau mot de passe<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>', plus: '<button type="button" class="lien" data-a="deconnexion">Me déconnecter</button>' });
 const pageReseau = () => porte('Reconnexion nécessaire', 'Cet appareil n\'a pas contacté la cellule depuis 30 jours. Connecte-toi à internet : tes notes sont gardées.', { f: 'reseau', b: 'Réessayer', html: '' });
 function pageBienvenue() {
   return porte('Bienvenue', "L'outil de la cellule recrutement d'En Avant Guingamp.", { f: 'profil', b: 'Commencer', html: '<label>Ton prénom et ton nom<input name="nom" required minlength="2" maxlength="60" autocomplete="name"></label>' });
@@ -569,6 +582,8 @@ const A = {
   mode: v => { etat.mode = v; rendre(); }, cote: v => { etat.cote = v; rendre(); },
   filtreNiveau: v => { etat.j = { ...sansFiltre(), niveau: v }; location.hash = '#/joueurs'; },
   chrono: v => { const c = { '1': { etat: '1', debut: Date.now() }, pause: { etat: 'pause' }, '2': { etat: '2', debut: Date.now() }, fin: { etat: 'fin' } }[v] || null; S.poser('suivi', suiviId(mid()), { chrono: c }); rendre(); },
+  favori: v => { S.poser('suivi', suiviId(v), { prevu: !suivi(v).prevu }); rendre(); },
+  voirFavoris: () => { etat.comp = 'favoris'; etat.q = ''; if (location.hash === '#/matchs') rendre(); else location.hash = '#/matchs'; },
   prevu: () => { S.poser('suivi', suiviId(mid()), { prevu: !suivi(mid()).prevu }); rendre(); },
   officiel: async v => { const id = mid(), m = match(id), f = feuille(id);
     if (!confirm('Remplacer la correction par la version officielle ?')) return;
@@ -637,7 +652,7 @@ const A = {
   demanderSynchro: async () => { const b = $('#demandeSynchro'); if (!b || coupe()) return; b.disabled = true; b.dataset.occupe = '1'; const t = await K.demanderSynchro(), c = $('#demandeSynchro'); if (c) { delete c.dataset.occupe; c.disabled = coupe(); } toast(t); },
   synchro: async () => { await K.synchroniser(); if (K.connecte()) { rendre(); toast(K.etat.texte); } },
   deconnexion: async () => { await K.synchroniser(); if (!K.connecte()) return; const n = K.enAttente(); if (!confirm(n ? `${n} élément${n > 1 ? 's' : ''} pas encore envoyé${n > 1 ? 's' : ''} : ${n > 1 ? 'ils seront perdus' : 'il sera perdu'}. Se déconnecter quand même ?` : 'Se déconnecter et effacer les notes de cet appareil ?')) return; await K.deconnexion(); location.hash = '#/accueil'; rendre(); },
-  monPasse: () => demander('Changer mon mot de passe', '<label>Nouveau mot de passe, 10 caractères au moins<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>', async d => { const t = d.p1.length < 10 ? '10 caractères au moins.' : d.p1 !== d.p2 ? 'Les deux mots de passe sont différents.' : await K.changerPasse(d.p1); toast(t || 'Mot de passe changé'); return !t; }),
+  monPasse: () => demander('Changer mon mot de passe', champNom(K.membre()?.email) + '<label>Nouveau mot de passe, 10 caractères au moins<input name="p1" type="password" required minlength="10" autocomplete="new-password"></label><label>Le même, une deuxième fois<input name="p2" type="password" required autocomplete="new-password"></label>', async d => { const t = d.p1.length < 10 ? '10 caractères au moins.' : d.p1 !== d.p2 ? 'Les deux mots de passe sont différents.' : await K.changerPasse(d.p1); toast(t || 'Mot de passe changé'); return !t; }),
   testRelais: async () => { const z = $('#etatCle'); z.textContent = 'Vérification…'; try { const l = await B.tester(); etat.cleTxt = `Réception en place : ${l.filter(x => x[1]).length} championnats sur ${l.length} disponibles.`; } catch (_) { etat.cleTxt = B.etat.erreur || 'Pas de réponse du serveur de la cellule.'; } rendre(); },
   cptNouveau: () => demander('Créer un compte', '<label>Prénom et nom<input name="nom" required minlength="2" maxlength="60" autocomplete="off"></label><label>Adresse e-mail<input name="email" type="email" required autocomplete="off" autocapitalize="none"></label><label>Rôle<select name="role"><option value="recruteur">Recruteur</option><option value="admin">Administrateur</option></select></label>', async d => { const p = K.passeDepart(), t = await K.gerer({ action: 'creer', ...d, passe: p }); if (t) { toast(t); return false; } await majEquipe(); montrerPasse(d.nom, d.email, p); return false; }, 'Créer le compte'),
   cptRole: async v => { const m = K.equipe.find(x => x.uid === v), role = m.role === 'admin' ? 'recruteur' : 'admin'; if (!confirm(role === 'admin' ? `Donner à ${m.nom} la gestion des comptes et des suppressions ?` : `Repasser ${m.nom} recruteur ?`)) return; const t = await K.gerer({ action: 'role', uid: v, role }); toast(t || 'Rôle changé'); majEquipe(); },
