@@ -123,7 +123,7 @@ export function regrouper(ancien, nouveau, infos) {
   }
   for (const e of tous('eval')) if (e.joueur === ancien) {
     const id = [nouveau, e.par].join('|'), deja = lire('eval', id);
-    poser('eval', id, { ...e, ...(deja || {}), ...(deja ? reunis(e, deja, ['forces', 'faiblesses', 'synthese']) : {}), joueur: nouveau, de: e.id }); retirer('eval', e.id, id);
+    poser('eval', id, { ...e, ...(deja || {}), ...(deja ? reunis(e, deja, ['forces', 'faiblesses', 'developper', 'synthese']) : {}), joueur: nouveau, de: e.id }); retirer('eval', e.id, id);
   }
   for (const x of tous('entree')) if (x.joueur === ancien && peutEcrire(lire('liste', x.liste))) {
     const id = x.liste + '|' + nouveau, deja = lire('entree', id);

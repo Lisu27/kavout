@@ -342,7 +342,7 @@ function panneauJoueur(mid, jid) {
   etat.pan = { mid, jid };
   const o = monObs(mid, jid) || {}, mn = minute(mid), autres = S.tous('obs').filter(x => x.match === mid && x.joueur === jid && x.par !== moiId());
   const garde = $('.feuillet')?.scrollTop || 0, ecrit = $('#noteMin')?.value || '';
-  ouvrirPanneau(`<header class="pj avecph">${photo(fichePhoto(j), 'm')}<div><h2>${e(j.nom)}</h2><p>${[j.num && 'n° ' + j.num, j.club, POSTES[j.poste]].filter(Boolean).map(e).join(' · ')}</p></div><button class="b clair" data-a="fermer">Fermer</button></header>
+  ouvrirPanneau(`<header class="pj avecph">${photo(fichePhoto(j), 'm')}<div><h2>${e(j.nom)}</h2><p>${[j.num && 'n° ' + j.num, j.club, POSTES[j.poste]].filter(Boolean).map(e).join(' · ')}</p></div><button class="b clair" data-a="fermer">← Retour au match</button></header>
   <div class="pc">${saisieNotes('obs', o)}
   <h3>Note à la minute${mn ? ` <em>${mn.txt}</em>` : ''}</h3><div class="saisie"><input id="noteMin" placeholder="Ce que je viens de voir" data-k="noteMin" value="${e(ecrit)}"><button class="b rouge" data-a="noteMin">Noter</button></div>
   ${(o.notes || []).length ? `<ul class="notes">${o.notes.map((n, i) => `<li><b>${e(n.min || '')}</b>${e(n.t)}<button class="lien" data-a="noteOter" data-v="${i}">Retirer</button></li>`).join('')}</ul>` : ''}
@@ -350,7 +350,8 @@ function panneauJoueur(mid, jid) {
   ${saisieEtiquettes('obs', o)}
   <h3>Observation</h3><textarea rows="4" data-c="obsTexte" placeholder="Synthèse du match pour ce joueur">${e(o.texte)}</textarea>
   ${autres.length ? `<h3>Avis des autres recruteurs</h3>${autres.map(x => ligneObs(x)).join('')}` : ''}
-  <div class="actions bas"><button class="b" data-a="ajoutListe" data-v="${e(jid)}">Ajouter à une liste</button><button class="b" data-a="versFiche" data-v="${e(jid)}">Fiche joueur</button>${o.id ? '<button class="lien" data-a="obsSupprimer">Effacer mon observation</button>' : ''}</div></div>`);
+  <div class="actions bas"><button class="b" data-a="ajoutListe" data-v="${e(jid)}">Ajouter à une liste</button><button class="b" data-a="versFiche" data-v="${e(jid)}">Fiche joueur</button>${o.id ? '<button class="lien" data-a="obsSupprimer">Effacer mon observation</button>' : ''}</div>
+  <div class="retour-bas"><button class="b rouge" data-a="fermer">Enregistré · retour au match</button></div></div>`);
   $('.feuillet').scrollTop = garde;
 }
 const grille = (t, action, n = {}) => Object.entries(CRITERES).map(([g, l]) => `<div class="grille"><span>${g}</span>${l.map(x => `<button data-a="${action}" data-v="${e(x)}" class="${t[x] > 0 ? 'p' : t[x] < 0 ? 'm' : ''}" aria-label="${e(x)} : ${t[x] > 0 ? 'point fort' : t[x] < 0 ? 'point faible' : 'non renseigné'}">${e(x)}${n[x] ? `<small>${n[x].p ? '+' + n[x].p : ''}${n[x].m ? ' −' + n[x].m : ''}</small>` : ''}</button>`).join('')}</div>`).join('');
@@ -421,7 +422,8 @@ function pageJoueur(id) {
   const listes = S.tous('liste').filter(l => entreesDe(l.id).some(x => S.suivre(x.joueur) === id)), c = courant(id);
   const champ = (k, t, x = '') => `<label>${t}<input value="${e(j[k])}" data-c="jInfo" data-v="${k}" ${x}></label>`;
   const synth = (x, s) => Object.entries(x.tags || {}).filter(y => s * y[1] > 0).map(y => y[0]);
-  return `<header class="fiche"><label class="fiche-ph" title="Changer la photo">${photo(j, 'g')}<input type="file" accept="image/*" data-photo hidden><span class="nimp">${j.photo ? 'Changer la photo' : 'Ajouter une photo'}</span></label><div class="fiche-id"><h1>${e(j.nom)}</h1><p>${[POSTES[j.poste], j.club, j.naissance && `né en ${j.naissance}`, j.pied && `pied ${j.pied.toLowerCase()}`, j.taille && `${j.taille} cm`].filter(Boolean).map(e).join(' · ')}</p></div>
+  const mDep = etat.depuis && match(etat.depuis), retourMatch = mDep ? `<p class="retour-match"><a class="b rouge" href="${lien('match', etat.depuis)}">← Retour au match ${e(mDep.dom.nom)} – ${e(mDep.ext.nom)}</a></p>` : '';
+  return `${retourMatch}<header class="fiche"><label class="fiche-ph" title="Changer la photo">${photo(j, 'g')}<input type="file" accept="image/*" data-photo hidden><span class="nimp">${j.photo ? 'Changer la photo' : 'Ajouter une photo'}</span></label><div class="fiche-id"><h1>${e(j.nom)}</h1><p>${[POSTES[j.poste], j.club, j.naissance && `né en ${j.naissance}`, j.pied && `pied ${j.pied.toLowerCase()}`, j.taille && `${j.taille} cm`].filter(Boolean).map(e).join(' · ')}</p></div>
     <div class="fiche-q"><small>Niveau actuel</small><b>${e(c.niveau || '–')}</b><small>Potentiel</small><b>${e(c.potentiel || '–')}</b>${c.niveau || c.potentiel ? '' : pastille(c)}</div></header>
   <div class="barre"><div class="actions"><button class="b rouge" data-a="ajoutListe" data-v="${e(id)}">Ajouter à une liste</button><button class="b" data-a="imprimer">Imprimer la fiche</button>${K.admin() ? '<button class="b" data-a="regrouper">Fusionner un doublon</button>' : ''}${j.photo ? '<button class="lien" data-a="photoOter">Retirer ma photo</button>' : ''}</div></div>
   ${profil(id)}
@@ -429,9 +431,9 @@ function pageJoueur(id) {
   <div class="deux"><div>
     <section><h2>Mon évaluation</h2><div class="carte pc">${saisieNotes('ev', v)}${saisieEtiquettes('ev', v)}
       <h3>Points forts et points faibles <em>les chiffres viennent des matchs observés</em></h3>${grille(v.tags || {}, 'evTag', n)}
-      <div class="deux egal fm"><label class="plus-l">Ses points forts<textarea rows="4" data-c="ev" data-v="forces">${e(v.forces)}</textarea></label><label class="moins-l">Ses faiblesses<textarea rows="4" data-c="ev" data-v="faiblesses">${e(v.faiblesses)}</textarea></label></div>
+      <div class="trois egal fm"><label class="plus-l">Ses points forts<textarea rows="4" data-c="ev" data-v="forces">${e(v.forces)}</textarea></label><label class="moins-l">Ses points faibles<textarea rows="4" data-c="ev" data-v="faiblesses">${e(v.faiblesses)}</textarea></label><label class="dev-l">À développer<textarea rows="4" data-c="ev" data-v="developper" placeholder="Ce qu'il peut encore progresser">${e(v.developper)}</textarea></label></div>
       <label>Synthèse et projection dans notre effectif<textarea rows="4" data-c="ev" data-v="synthese">${e(v.synthese)}</textarea></label></div></section>
-    ${autres.length ? `<section><h2>Évaluations des autres recruteurs</h2>${autres.map(x => `<div class="carte pc"><p><b>${e(x.parNom)}</b> · ${court(x.maj)} ${pastille(x)} ${etiquettes(x)}</p>${synth(x, 1).length || x.forces ? `<p class="plus">${e([synth(x, 1).join(', '), x.forces].filter(Boolean).join('. '))}</p>` : ''}${synth(x, -1).length || x.faiblesses ? `<p class="moins">${e([synth(x, -1).join(', '), x.faiblesses].filter(Boolean).join('. '))}</p>` : ''}${x.synthese ? `<p class="texte">${e(x.synthese)}</p>` : ''}</div>`).join('')}</section>` : ''}
+    ${autres.length ? `<section><h2>Évaluations des autres recruteurs</h2>${autres.map(x => `<div class="carte pc"><p><b>${e(x.parNom)}</b> · ${court(x.maj)} ${pastille(x)} ${etiquettes(x)}</p>${synth(x, 1).length || x.forces ? `<p class="plus">${e([synth(x, 1).join(', '), x.forces].filter(Boolean).join('. '))}</p>` : ''}${synth(x, -1).length || x.faiblesses ? `<p class="moins">${e([synth(x, -1).join(', '), x.faiblesses].filter(Boolean).join('. '))}</p>` : ''}${x.developper ? `<p class="dev"><b>À développer :</b> ${e(x.developper)}</p>` : ''}${x.synthese ? `<p class="texte">${e(x.synthese)}</p>` : ''}</div>`).join('')}</section>` : ''}
     <section><h2>Matchs observés</h2>${o.length ? `<div class="carte">${o.map(x => ligneObs(x)).join('')}</div>` : vide('Pas encore observé en match.')}</section>
   </div><aside><section><h2>Statuts</h2><div class="carte champs une"><label>Observation<select data-c="jInfo" data-v="observation">${options(OBSERVATION, observationDe(j))}</select></label><label>Intérêt<select data-c="jInfo" data-v="interet">${options(INTERET, interetDe(j))}</select></label></div></section><section><h2>Identité</h2><div class="carte champs une">${champ('nom', 'Nom')}<label>Poste<select data-c="jInfo" data-v="poste">${options(POSTES, j.poste, 'À préciser')}</select></label>${champ('club', 'Club')}${champ('naissance', 'Année de naissance', 'inputmode="numeric" maxlength="4"')}<label>Pied fort<select data-c="jInfo" data-v="pied">${options(['Droit', 'Gauche', 'Deux pieds'], j.pied, 'À préciser')}</select></label>${champ('taille', 'Taille (cm)', 'inputmode="numeric"')}${champ('nationalite', 'Nationalité')}${champ('contrat', 'Fin de contrat')}</div></section>
     <section><h2>Dans les listes</h2>${listes.length ? `<div class="carte">${listes.map(l => `<a class="ll" href="${lien('liste', l.id)}">${e(l.nom)}</a>`).join('')}</div>` : '<p class="aide">Dans aucune liste.</p>'}</section>
@@ -498,6 +500,7 @@ function rendre() {
   delete app.dataset.porte;
   app.className = '';
   const r = route(), y = $('#page')?.scrollTop || 0, yw = scrollY, actif = document.activeElement?.id, sel = document.activeElement?.selectionStart;
+  if (r.p !== 'joueur') etat.depuis = null;
   const P = { accueil: pageAccueil, matchs: pageMatchs, match: pageMatch, joueurs: pageJoueurs, joueur: pageJoueur, listes: pageListes, liste: pageListe, reglages: pageReglages };
   const actifNav = { match: 'matchs', joueur: 'joueurs', liste: 'listes' }[r.p] || r.p;
   if (r.p === 'reglages' && K.actif() && K.admin() && derniere !== location.hash) majEquipe();
@@ -593,7 +596,7 @@ const A = {
   noteMin: () => { const n = $('#noteMin'), t = n.value.trim(); if (!t) return; const p = etat.pan, o = monObs(p.mid, p.jid), m = minute(p.mid); majObs({ notes: [...(o?.notes || []), { min: m?.t ? m.txt : '', t }] }); n.value = ''; panneauJoueur(p.mid, p.jid); $('#noteMin').focus(); },
   noteOter: v => { const p = etat.pan, o = monObs(p.mid, p.jid); majObs({ notes: o.notes.filter((_, i) => i !== +v) }); panneauJoueur(p.mid, p.jid); },
   obsSupprimer: () => { if (!confirm('Effacer ton observation sur ce joueur pour ce match ?')) return; S.retirer('obs', obsId(etat.pan.mid, etat.pan.jid)); fermer(); },
-  versFiche: v => { if (etat.pan) retenir(etat.pan.mid, v); location.hash = lien('joueur', v); },
+  versFiche: v => { if (etat.pan) { retenir(etat.pan.mid, v); etat.depuis = etat.pan.mid; } location.hash = lien('joueur', v); },
   coller: c => { const id = mid(), m = match(id); demander('Lire une feuille', `<p class="aide">${aideLecture()} Une photo par équipe donne le meilleur résultat. Tu peux aussi taper : une ligne par joueur, « 10 Nom Prénom », puis « Remplaçants ».</p><textarea name="t" rows="8" data-lec placeholder="Colle ici le texte de la feuille" aria-label="Texte de la feuille"></textarea><div id="apercu"></div>`, validerLecture, 'Valider la feuille'); etat.lec = { id, cote: c, inverse: false, r: null }; },
   lecCote: () => { etat.lec.cote = etat.lec.cote === 'dom' ? 'ext' : 'dom'; apercu(); }, lecInverser: () => { etat.lec.inverse = !etat.lec.inverse; apercu(); },
   formeFiche: v => { const [c, ...r] = v.split('|'), m = match(mid()), j = formes.get(m.id)?.[c]?.joueurs.find(x => x.id === r.join('|')); if (!j) return; const id = E.canon(j.id); noterJoueur(id, { nom: j.nom, poste: j.poste, club: m[c].nom, logo: m[c].logo, comp: m.comp }); location.hash = lien('joueur', id); },
