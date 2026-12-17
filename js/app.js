@@ -321,8 +321,7 @@ function edFeuille(id, m, f) {
 }
 const poserPartie = (id, k, v) => S.poser('feuille', id, { [k]: v });
 function idJoueur(mid, c, nom) {
-  const m = match(mid), off = feuille(mid).officielle;
-  for (const x of ['dom', 'ext']) { const o = off?.[x]?.joueurs.find(j => memeNom(j.nom, nom)); if (o && x === c) return E.canon(o.id); }
+  const m = match(mid);
   const k = S.tous('joueur').find(j => S.slug(j.nom) === S.slug(nom) && (!j.club || j.club === m[c].nom));
   return k ? k.id : idBase(nom, m[c].nom) || 'm-' + S.slug(nom) + '-' + S.slug(m[c].nom);
 }
@@ -585,9 +584,8 @@ const A = {
   favori: v => { S.poser('suivi', suiviId(v), { prevu: !suivi(v).prevu }); rendre(); },
   voirFavoris: () => { etat.comp = 'favoris'; etat.q = ''; if (location.hash === '#/matchs') rendre(); else location.hash = '#/matchs'; },
   prevu: () => { S.poser('suivi', suiviId(mid()), { prevu: !suivi(mid()).prevu }); rendre(); },
-  officiel: async v => { const id = mid(), m = match(id), f = feuille(id);
+  officiel: async v => { const id = mid();
     if (!confirm('Remplacer la correction par la version officielle ?')) return;
-    if (v === 'dom' || v === 'ext') for (const j of f.corr[v].joueurs) { const jid = E.canon(j.id), o = f.officielle[v].joueurs.find(x => E.canon(x.id) === jid) || f.officielle[v].joueurs.find(x => memeNom(x.nom, j.nom)); if (o && E.canon(o.id) !== jid && !jid.startsWith('as-')) S.regrouper(jid, E.canon(o.id), { nom: o.nom, club: m[v].nom }); }   // un joueur du référentiel garde son id
     poserPartie(id, v, null); rendre(); },
   ouvrirJoueur: v => panneauJoueur(mid(), v),
   obsNote: v => { const p = etat.pan; majObs(noter(monObs(p.mid, p.jid), v)); panneauJoueur(p.mid, p.jid); },
