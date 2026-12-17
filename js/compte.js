@@ -93,7 +93,7 @@ export const EXPIRE = 'expire';
 (function lireRetour() {
   if (!actif() || !/(^#|&)(access_token|error)=/.test(location.hash)) return;
   const p = new URLSearchParams(location.hash.slice(1));
-  if (p.get('type') === 'recovery' && p.get('access_token')) recup = { acces: p.get('access_token'), fin: Date.now() + (+p.get('expires_in') || 3600) * 1000 };
+  if (p.get('type') === 'recovery' && p.get('access_token')) recup = { acces: p.get('access_token'), email: jwt(p.get('access_token'))?.email || '', fin: Date.now() + (+p.get('expires_in') || 3600) * 1000 };
   else if (p.get('error')) retourErreur = 'Ce lien a expiré ou a déjà servi. Demande-en un nouveau.';
   else return;
   history.replaceState(null, '', location.pathname + location.search);
