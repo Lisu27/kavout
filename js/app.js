@@ -1,5 +1,5 @@
 import * as S from './store.js';
-import { D, chargerTout, depuisAppareil, preparer, comp, match, matchs, officielle, feuille, placer, memeNom, lireCompo, effectif, indicatif, idBase, scoresDirects, baseJoueurs, chercherBase, dansBase, BASE, logoComp, sombreComp } from './donnees.js';
+import { D, chargerTout, depuisAppareil, preparer, comp, match, matchs, officielle, feuille, placer, memeNom, lireCompo, effectif, indicatif, scoresDirects, baseJoueurs, chercherBase, baseParId, BASE, logoComp, sombreComp } from './donnees.js';
 import * as B from './source.js';
 import * as K from './compte.js';
 import { lireFeuille, reconnaitre } from './lecteur.js';
@@ -46,8 +46,10 @@ const saisieEtiquettes = (qui, x) => `<h3>Étiquettes</h3><div class="grille">${
 const noter = (x, v) => { const [champ, n] = v.split('|'); return { [champ]: x?.[champ] === n ? '' : n }; };
 const basculer = (l = [], t) => l.includes(t) ? l.filter(x => x !== t) : [...l, t];
 /** Ce que la base de joueurs sait en plus (naissance, nationalité, taille, pied). */
-const enPlus = (nom, club) => { const b = nom && club && dansBase(nom, club); return b ? { naissance: b.ne && String(b.ne), nationalite: b.nat, taille: b.taille && String(b.taille), pied: b.pied, wph: b.wph } : {}; };
-function noterJoueur(id, infos) { infos = { ...enPlus(infos.nom, infos.club), ...infos }; const j = S.lire('joueur', id); const v = Object.fromEntries(Object.entries(infos).filter(([k, x]) => x && !j?.[k])); if (!j || Object.keys(v).length) S.poser('joueur', id, v); }
+/** Id provisoire d'une fiche sans id de la base : même nom et même club donnent le même id, rien d'autre. La fiche reste « à identifier ». */
+const idProvisoire = (nom, club) => 'm-' + S.slug(nom) + (club ? '-' + S.slug(club) : '');
+const enPlus = id => { const b = baseParId(id); return b ? { naissance: b.ne && String(b.ne), nationalite: b.nat, taille: b.taille && String(b.taille), pied: b.pied, wph: b.wph } : {}; };
+function noterJoueur(id, infos) { infos = { ...enPlus(id), ...infos }; const j = S.lire('joueur', id); const v = Object.fromEntries(Object.entries(infos).filter(([k, x]) => x && !j?.[k])); if (!j || Object.keys(v).length) S.poser('joueur', id, v); }
 function joueurDuMatch(mid, jid) {
   const m = match(mid), f = feuille(mid);
   for (const c of ['dom', 'ext']) { const j = f[c].joueurs.find(x => x.id === jid); if (j) return { ...j, cote: c, club: m[c].nom, logo: m[c].logo, comp: m.comp }; }
@@ -322,8 +324,7 @@ function edFeuille(id, m, f) {
 const poserPartie = (id, k, v) => S.poser('feuille', id, { [k]: v });
 function idJoueur(mid, c, nom) {
   const m = match(mid);
-  const k = S.tous('joueur').find(j => S.slug(j.nom) === S.slug(nom) && (!j.club || j.club === m[c].nom));
-  return k ? k.id : idBase(nom, m[c].nom) || 'm-' + S.slug(nom) + '-' + S.slug(m[c].nom);
+  return idProvisoire(nom, m[c].nom);
 }
 function ajouterA(mid, c, liste, remplacer) {
   const q = copie(mid, c); if (remplacer) q.joueurs = [];
@@ -615,7 +616,7 @@ const A = {
   ficheBase: v => { fermer(); location.hash = lien('joueur', v); },
   baseClub: v => { etat.base.club = v; montrerBase(); $('.feuillet').scrollTop = 0; },
   prendreBase: v => { const j = etat.base?.l[+v]; if (!j) return; const f = ficheDe(j); const id = f?.id || creerJoueur({ id: j.id, nom: j.nom, club: j.club, poste: j.poste, logo: j.logo, comp: j.comp, wph: j.wph }); fermer(); if (f) toast('Cette fiche existe déjà : la voici'); location.hash = lien('joueur', id); },
-  aLaMain: () => demander('Nouvelle fiche joueur', `<p class="aide">Pour un joueur absent de la base (autre championnat, jeune, essai).</p><label>Nom<input name="nom" required value="${e(etat.base?.q || '')}"></label><label>Club<input name="club" value="${e(etat.base?.club || '')}"></label><label>Poste<select name="poste">${options(POSTES, '', 'À préciser')}</select></label>`, d => { const id = creerJoueur(d); location.hash = lien('joueur', id); }, 'Créer la fiche'),
+  aLaMain: () => demander('Nouvelle fiche joueur', `<p class="aide">Pour un joueur absent de la base (autre championnat, jeune, essai). Sa fiche sera « à identifier » : tu pourras la rattacher à la base plus tard.</p><label>Nom<input name="nom" required value="${e(etat.base?.q || '')}"></label><label>Club<input name="club" value="${e(etat.base?.club || '')}"></label><label>Poste<select name="poste">${options(POSTES, '', 'À préciser')}</select></label>`, d => { const id = creerJoueur(d); location.hash = lien('joueur', id); }, 'Créer la fiche'),
   evNote: v => { const id = mid(); majEval(id, noter(S.lire('eval', [id, moiId()].join('|')), v)); rendre(); },
   evEtiq: v => { const id = mid(); majEval(id, { etiquettes: basculer(S.lire('eval', [id, moiId()].join('|'))?.etiquettes, v) }); rendre(); },
   evTag: v => { const id = mid(), x = S.lire('eval', [id, moiId()].join('|')); majEval(id, { tags: tourner(x?.tags || {}, v) }); rendre(); },
@@ -669,14 +670,13 @@ const A = {
 };
 const majEval = (id, v) => S.poser('eval', [id, moiId()].join('|'), { joueur: id, par: moiId(), parNom: S.moi().nom, ...v });
 function creerJoueur({ id: ref, ...d }) {
-  const k = S.tous('joueur').find(j => S.slug(j.nom) === S.slug(d.nom) && (!d.club || !j.club || S.slug(j.club) === S.slug(d.club)));
-  const id = k?.id || ref || idBase(d.nom, d.club) || 'm-' + S.slug(d.nom) + (d.club ? '-' + S.slug(d.club) : ''); noterJoueur(id, { ...d, nom: d.nom.trim(), club: d.club?.trim() }); return id;
+  const id = ref || idProvisoire(d.nom, d.club); noterJoueur(id, { ...d, nom: d.nom.trim(), club: d.club?.trim() }); return id;
 }
 /* ---------- nouvelle fiche : recherche dans la base de joueurs */
-const ficheDe = j => S.lire('joueur', j.id) || S.tous('joueur').find(x => S.slug(x.nom) === S.slug(j.nom) && S.slug(x.club) === S.slug(j.club));
+const ficheDe = j => S.lire('joueur', j.id || idProvisoire(j.nom, j.club));   // un joueur de la base se retrouve par son id ; sans id, par l'id provisoire seulement
 async function chercherJoueur() {
   etat.base = { q: '', comp: '', club: '', l: [] };
-  ouvrirPanneau(`<header class="pj"><div><h2>Nouvelle fiche joueur</h2><p>Choisis le championnat puis le club, ou tape un nom : la fiche se remplit toute seule.</p></div><button class="b clair" data-a="fermer">Fermer</button></header>
+  ouvrirPanneau(`<header class="pj"><div><h2>Nouvelle fiche joueur</h2><p>Choisis le joueur dans la base : il aura son identifiant. Sinon sa fiche restera « à identifier ».</p></div><button class="b clair" data-a="fermer">Fermer</button></header>
     <div class="pc cherche"><input type="search" data-base="q" placeholder="Nom du joueur ou du club" aria-label="Nom du joueur ou du club" autocomplete="off" autocapitalize="words" spellcheck="false"></div>
     <div id="resBase" aria-live="polite"><p class="pc aide">Chargement de la base…</p></div><p class="pc aide bas-base">Pas dans la base ? <button class="lien" data-a="aLaMain">Créer la fiche à la main</button><br><small>${E.connus() ? "Effectifs de la cellule ; clubs pas encore repris : " : 'Effectifs : '}Wikipédia (CC BY-SA). Logos et autres photos : Wikimedia Commons et TheSportsDB.</small></p>`, true);
   await baseJoueurs(); montrerBase();
