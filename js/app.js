@@ -1,5 +1,5 @@
 import * as S from './store.js';
-import { D, chargerTout, depuisAppareil, preparer, comp, match, matchs, officielle, feuille, placer, memeNom, lireCompo, effectif, indicatif, idBase, scoresDirects, baseJoueurs, chercherBase, dansBase, BASE, logoComp, sombreComp } from './donnees.js';
+import { D, chargerTout, depuisAppareil, preparer, comp, match, matchs, officielle, feuille, placer, memeNom, lireCompo, effectif, indicatif, scoresDirects, baseJoueurs, chercherBase, baseParId, BASE, logoComp, sombreComp } from './donnees.js';
 import * as B from './source.js';
 import * as K from './compte.js';
 import { lireFeuille, reconnaitre } from './lecteur.js';
@@ -46,8 +46,10 @@ const saisieEtiquettes = (qui, x) => `<h3>Étiquettes</h3><div class="grille">${
 const noter = (x, v) => { const [champ, n] = v.split('|'); return { [champ]: x?.[champ] === n ? '' : n }; };
 const basculer = (l = [], t) => l.includes(t) ? l.filter(x => x !== t) : [...l, t];
 /** Ce que la base de joueurs sait en plus (naissance, nationalité, taille, pied). */
-const enPlus = (nom, club) => { const b = nom && club && dansBase(nom, club); return b ? { naissance: b.ne && String(b.ne), nationalite: b.nat, taille: b.taille && String(b.taille), pied: b.pied, wph: b.wph } : {}; };
-function noterJoueur(id, infos) { infos = { ...enPlus(infos.nom, infos.club), ...infos }; const j = S.lire('joueur', id); const v = Object.fromEntries(Object.entries(infos).filter(([k, x]) => x && !j?.[k])); if (!j || Object.keys(v).length) S.poser('joueur', id, v); }
+/** Id provisoire d'une fiche sans id de la base : même nom et même club donnent le même id, rien d'autre. La fiche reste « à identifier ». */
+const idProvisoire = (nom, club) => 'm-' + S.slug(nom) + (club ? '-' + S.slug(club) : '');
+const enPlus = id => { const b = baseParId(id); return b ? { naissance: b.ne && String(b.ne), nationalite: b.nat, taille: b.taille && String(b.taille), pied: b.pied, wph: b.wph } : {}; };
+function noterJoueur(id, infos) { infos = { ...enPlus(id), ...infos }; const j = S.lire('joueur', id); const v = Object.fromEntries(Object.entries(infos).filter(([k, x]) => x && !j?.[k])); if (!j || Object.keys(v).length) S.poser('joueur', id, v); }
 function joueurDuMatch(mid, jid) {
   const m = match(mid), f = feuille(mid);
   for (const c of ['dom', 'ext']) { const j = f[c].joueurs.find(x => x.id === jid); if (j) return { ...j, cote: c, club: m[c].nom, logo: m[c].logo, comp: m.comp }; }
@@ -322,8 +324,7 @@ function edFeuille(id, m, f) {
 const poserPartie = (id, k, v) => S.poser('feuille', id, { [k]: v });
 function idJoueur(mid, c, nom) {
   const m = match(mid);
-  const k = S.tous('joueur').find(j => S.slug(j.nom) === S.slug(nom) && (!j.club || j.club === m[c].nom));
-  return k ? k.id : idBase(nom, m[c].nom) || 'm-' + S.slug(nom) + '-' + S.slug(m[c].nom);
+  return idProvisoire(nom, m[c].nom);
 }
 function ajouterA(mid, c, liste, remplacer) {
   const q = copie(mid, c); if (remplacer) q.joueurs = [];
@@ -370,7 +371,10 @@ function pageJoueurs() {
     + `<div class="filtres"><input type="search" id="qj" placeholder="Nom ou club" value="${e(f.q)}" data-i="qJoueur" aria-label="Chercher un joueur">${tri('niveau', lettres('Niveau'), 'Tous les niveaux')}${tri('potentiel', lettres('Potentiel'), 'Tous les potentiels')}${tri('observation', OBSERVATION, 'Toutes les observations')}${tri('interet', INTERET, 'Tous les intérêts')}${tri('poste', POSTES, 'Tous les postes')}</div>
     <div id="corps">${l.length ? `<p class="aide">${l.length} joueur${l.length > 1 ? 's' : ''}</p><div class="carte tj"><div class="tj-l tj-h" aria-hidden="true"><span>Joueur</span><span>Poste</span><span>Niveau</span><span>Statut</span><span>Né en</span><span>Contrat</span><span>Matchs</span></div>${l.map(x => carteJoueur(x.j, x.c, x.o, x.n)).join('')}</div>` : vide(S.tous('joueur').length ? 'Aucun joueur ne correspond à ces filtres.' : 'Les joueurs que tu observes arrivent ici. Tu peux aussi créer une fiche directement.')}</div>`;
 }
-const carteJoueur = (j, c, o, n) => `<a class="tj-l" href="${lien('joueur', j.id)}"><span class="tj-j">${photo(j)}<span><b>${e(j.nom)}</b><small>${e(j.club || 'Club à préciser')}</small></span></span><span class="tj-p">${e(POSTES[j.poste] || '')}</span><span class="tj-q">${c.niveau || c.potentiel ? `<b>${e(c.niveau || '–')}</b><small>Potentiel ${e(c.potentiel || '–')}</small>` : `<small>${ancienAvis(c) || 'À évaluer'}</small>`}</span><span class="tj-a"><span class="pastille note">${INTERET[interetDe(j) === 'none' ? '' : j.interet] || OBSERVATION[o] || ''}</span></span><span class="tj-x">${e(j.naissance || '')}</span><span class="tj-x">${e(j.contrat || '')}</span><span class="tj-n">${n}<small> match${n > 1 ? 's' : ''}</small></span></a>`;
+/** Un joueur a un vrai id quand il vient du référentiel (as-…) ou d'une feuille officielle (bsd-…). Sinon sa fiche reste à part : c'est une personne qui la rattache. */
+const aIdentifier = id => !/^(as|bsd)-/.test(id);
+const peutRattacher = id => K.admin() || [S.lire('joueur', id), ...S.tous('obs').filter(o => o.joueur === id), ...S.tous('eval').filter(o => o.joueur === id)].every(x => !x?.par || x.par === moiId());
+const carteJoueur = (j, c, o, n) => `<a class="tj-l" href="${lien('joueur', j.id)}"><span class="tj-j">${photo(j)}<span><b>${e(j.nom)}</b><small>${e(j.club || 'Club à préciser')}${aIdentifier(j.id) ? ' · <em class="ident">à identifier</em>' : ''}</small></span></span><span class="tj-p">${e(POSTES[j.poste] || '')}</span><span class="tj-q">${c.niveau || c.potentiel ? `<b>${e(c.niveau || '–')}</b><small>Potentiel ${e(c.potentiel || '–')}</small>` : `<small>${ancienAvis(c) || 'À évaluer'}</small>`}</span><span class="tj-a"><span class="pastille note">${INTERET[interetDe(j) === 'none' ? '' : j.interet] || OBSERVATION[o] || ''}</span></span><span class="tj-x">${e(j.naissance || '')}</span><span class="tj-x">${e(j.contrat || '')}</span><span class="tj-n">${n}<small> match${n > 1 ? 's' : ''}</small></span></a>`;
 
 /** Forces et faiblesses relevées par toute la cellule (matchs et évaluations), par domaine. */
 function profil(id) {
@@ -422,7 +426,8 @@ function pageJoueur(id) {
   const champ = (k, t, x = '') => `<label>${t}<input value="${e(j[k])}" data-c="jInfo" data-v="${k}" ${x}></label>`;
   const synth = (x, s) => Object.entries(x.tags || {}).filter(y => s * y[1] > 0).map(y => y[0]);
   const mDep = etat.depuis && match(etat.depuis), retourMatch = mDep ? `<p class="retour-match"><a class="b rouge" href="${lien('match', etat.depuis)}">← Retour au match ${e(mDep.dom.nom)} – ${e(mDep.ext.nom)}</a></p>` : '';
-  return `${retourMatch}<header class="fiche"><label class="fiche-ph" title="Changer la photo">${photo(j, 'g')}<input type="file" accept="image/*" data-photo hidden><span class="nimp">${j.photo ? 'Changer la photo' : 'Ajouter une photo'}</span></label><div class="fiche-id"><h1>${e(j.nom)}</h1><p>${[POSTES[j.poste], j.club, j.naissance && `né en ${j.naissance}`, j.pied && `pied ${j.pied.toLowerCase()}`, j.taille && `${j.taille} cm`].filter(Boolean).map(e).join(' · ')}</p></div>
+  const ident = aIdentifier(id) ? `<p class="bandeau"><b>À identifier.</b> Cette fiche n'a pas d'identifiant de la base : elle n'est reliée à aucun autre joueur.${peutRattacher(id) ? ' <button class="lien" data-a="rattacher">Rattacher à un joueur de la base</button>' : ''}</p>` : '';
+  return `${retourMatch}${ident}<header class="fiche"><label class="fiche-ph" title="Changer la photo">${photo(j, 'g')}<input type="file" accept="image/*" data-photo hidden><span class="nimp">${j.photo ? 'Changer la photo' : 'Ajouter une photo'}</span></label><div class="fiche-id"><h1>${e(j.nom)}</h1><p>${[POSTES[j.poste], j.club, j.naissance && `né en ${j.naissance}`, j.pied && `pied ${j.pied.toLowerCase()}`, j.taille && `${j.taille} cm`].filter(Boolean).map(e).join(' · ')}</p></div>
     <div class="fiche-q"><small>Niveau actuel</small><b>${e(c.niveau || '–')}</b><small>Potentiel</small><b>${e(c.potentiel || '–')}</b>${c.niveau || c.potentiel ? '' : pastille(c)}</div></header>
   <div class="barre"><div class="actions"><button class="b rouge" data-a="ajoutListe" data-v="${e(id)}">Ajouter à une liste</button><button class="b" data-a="imprimer">Imprimer la fiche</button>${K.admin() ? '<button class="b" data-a="regrouper">Fusionner un doublon</button>' : ''}${j.photo ? '<button class="lien" data-a="photoOter">Retirer ma photo</button>' : ''}</div></div>
   ${profil(id)}
@@ -611,11 +616,16 @@ const A = {
   ficheBase: v => { fermer(); location.hash = lien('joueur', v); },
   baseClub: v => { etat.base.club = v; montrerBase(); $('.feuillet').scrollTop = 0; },
   prendreBase: v => { const j = etat.base?.l[+v]; if (!j) return; const f = ficheDe(j); const id = f?.id || creerJoueur({ id: j.id, nom: j.nom, club: j.club, poste: j.poste, logo: j.logo, comp: j.comp, wph: j.wph }); fermer(); if (f) toast('Cette fiche existe déjà : la voici'); location.hash = lien('joueur', id); },
-  aLaMain: () => demander('Nouvelle fiche joueur', `<p class="aide">Pour un joueur absent de la base (autre championnat, jeune, essai).</p><label>Nom<input name="nom" required value="${e(etat.base?.q || '')}"></label><label>Club<input name="club" value="${e(etat.base?.club || '')}"></label><label>Poste<select name="poste">${options(POSTES, '', 'À préciser')}</select></label>`, d => { const id = creerJoueur(d); location.hash = lien('joueur', id); }, 'Créer la fiche'),
+  aLaMain: () => demander('Nouvelle fiche joueur', `<p class="aide">Pour un joueur absent de la base (autre championnat, jeune, essai). Sa fiche sera « à identifier » : tu pourras la rattacher à la base plus tard.</p><label>Nom<input name="nom" required value="${e(etat.base?.q || '')}"></label><label>Club<input name="club" value="${e(etat.base?.club || '')}"></label><label>Poste<select name="poste">${options(POSTES, '', 'À préciser')}</select></label>`, d => { const id = creerJoueur(d); location.hash = lien('joueur', id); }, 'Créer la fiche'),
   evNote: v => { const id = mid(); majEval(id, noter(S.lire('eval', [id, moiId()].join('|')), v)); rendre(); },
   evEtiq: v => { const id = mid(); majEval(id, { etiquettes: basculer(S.lire('eval', [id, moiId()].join('|'))?.etiquettes, v) }); rendre(); },
   evTag: v => { const id = mid(), x = S.lire('eval', [id, moiId()].join('|')); majEval(id, { tags: tourner(x?.tags || {}, v) }); rendre(); },
   photoOter: () => { S.poser('joueur', mid(), { photo: '' }); rendre(); },
+  rattacher: () => { const id = mid(); etat.rat = id; ouvrirPanneau(`<header class="pj"><div><h2>Rattacher à la base</h2><p>${e(S.lire('joueur', id)?.nom || '')}</p></div><button class="b clair" data-a="fermer">Fermer</button></header>
+    <div class="pc cherche"><p class="aide">Cherche le joueur dans la base et choisis-le toi-même : aucun rapprochement ne se fait par le nom.</p><input type="search" data-rat placeholder="Nom du joueur ou du club" aria-label="Nom du joueur ou du club" autocomplete="off" spellcheck="false"></div><div id="resRat" aria-live="polite"></div>`, true); baseJoueurs().then(() => montrerRat()); },
+  ratChoisir: v => { const ancien = etat.rat, a = S.lire('joueur', ancien), j = chercherBase(etat.ratQ || '', '', '', 200).find(x => x.id === v); if (!a || !j) return;
+    if (!confirm(`Rattacher « ${a.nom}${a.club ? ' (' + a.club + ')' : ''} » à « ${j.nom} (${j.club}) » ?\n\nSes observations, évaluations et listes passeront sur la fiche de la base. Elles partiront ensuite vers app_scout et c'est difficile à défaire.`)) return;
+    S.regrouper(ancien, j.id, { nom: j.nom, club: j.club, poste: j.poste || a.poste }); fermer(); location.hash = lien('joueur', j.id); toast('Fiche rattachée'); },
   regrouper: () => { const id = mid(), l = S.tous('joueur').filter(j => j.id !== id).sort((a, b) => a.nom.localeCompare(b.nom)); demander('Fusionner un doublon', `<p class="aide">Les observations et évaluations de l'autre fiche rejoignent celle-ci.</p><label>Autre fiche du même joueur<select name="autre" required>${options(Object.fromEntries(l.map(j => [j.id, `${j.nom}${j.club ? ' (' + j.club + ')' : ''}`])), '', 'Choisir')}</select></label>`, d => { S.regrouper(d.autre, id); toast('Fiches fusionnées'); }, 'Fusionner'); },
   supprimerJoueur: () => { const id = mid(); if (!confirm('Supprimer la fiche, les évaluations et les observations de ce joueur ?')) return; S.tous('obs').filter(o => o.joueur === id).forEach(o => S.retirer('obs', o.id)); S.tous('eval').filter(o => o.joueur === id).forEach(o => S.retirer('eval', o.id)); retirerEntrees(j => j === id); S.retirer('joueur', id); location.hash = '#/joueurs'; },
   nouvelleListe: () => demander('Créer une liste', '<label>Nom de la liste<input name="nom" required placeholder="Latéral gauche, mercato d\'hiver"></label><label>Poste recherché<input name="besoin"></label><label>Échéance<input type="date" name="echeance"></label>', d => { location.hash = lien('liste', creerListe(d)); }, 'Créer'),
@@ -660,20 +670,26 @@ const A = {
 };
 const majEval = (id, v) => S.poser('eval', [id, moiId()].join('|'), { joueur: id, par: moiId(), parNom: S.moi().nom, ...v });
 function creerJoueur({ id: ref, ...d }) {
-  const k = S.tous('joueur').find(j => S.slug(j.nom) === S.slug(d.nom) && (!d.club || !j.club || S.slug(j.club) === S.slug(d.club)));
-  const id = k?.id || ref || idBase(d.nom, d.club) || 'm-' + S.slug(d.nom) + (d.club ? '-' + S.slug(d.club) : ''); noterJoueur(id, { ...d, nom: d.nom.trim(), club: d.club?.trim() }); return id;
+  const id = ref || idProvisoire(d.nom, d.club); noterJoueur(id, { ...d, nom: d.nom.trim(), club: d.club?.trim() }); return id;
 }
 /* ---------- nouvelle fiche : recherche dans la base de joueurs */
-const ficheDe = j => S.lire('joueur', j.id) || S.tous('joueur').find(x => S.slug(x.nom) === S.slug(j.nom) && S.slug(x.club) === S.slug(j.club));
+const ficheDe = j => S.lire('joueur', j.id || idProvisoire(j.nom, j.club));   // un joueur de la base se retrouve par son id ; sans id, par l'id provisoire seulement
 async function chercherJoueur() {
   etat.base = { q: '', comp: '', club: '', l: [] };
-  ouvrirPanneau(`<header class="pj"><div><h2>Nouvelle fiche joueur</h2><p>Choisis le championnat puis le club, ou tape un nom : la fiche se remplit toute seule.</p></div><button class="b clair" data-a="fermer">Fermer</button></header>
+  ouvrirPanneau(`<header class="pj"><div><h2>Nouvelle fiche joueur</h2><p>Choisis le joueur dans la base : il aura son identifiant. Sinon sa fiche restera « à identifier ».</p></div><button class="b clair" data-a="fermer">Fermer</button></header>
     <div class="pc cherche"><input type="search" data-base="q" placeholder="Nom du joueur ou du club" aria-label="Nom du joueur ou du club" autocomplete="off" autocapitalize="words" spellcheck="false"></div>
     <div id="resBase" aria-live="polite"><p class="pc aide">Chargement de la base…</p></div><p class="pc aide bas-base">Pas dans la base ? <button class="lien" data-a="aLaMain">Créer la fiche à la main</button><br><small>${E.connus() ? "Effectifs de la cellule ; clubs pas encore repris : " : 'Effectifs : '}Wikipédia (CC BY-SA). Logos et autres photos : Wikimedia Commons et TheSportsDB.</small></p>`, true);
   await baseJoueurs(); montrerBase();
 }
 const nomComp = (b, id) => b.comps?.[id]?.nom || comp(id)?.nom || id;
 const tuile = (action, v, lg, nom, sous, fond = '') => `<button class="tuile" data-a="${action}" data-v="${e(v)}">${logo({ nom, logo: lg }, 'm ' + fond)}<span><b>${e(nom)}</b><small>${e(sous)}</small></span></button>`;
+function montrerRat() {
+  const z = $('#resRat'); if (!z) return; const q = (etat.ratQ || '').trim(), de = etat.rat;
+  if (!BASE()) { z.innerHTML = '<p class="pc aide">Base de joueurs indisponible pour l\'instant : reconnecte-toi une fois à internet.</p>'; return; }
+  if (q.length < 2) { z.innerHTML = '<p class="pc aide">Tape au moins deux lettres.</p>'; return; }
+  const l = chercherBase(q, '', '', 30).filter(j => j.id && j.id !== de);
+  z.innerHTML = l.length ? `<div class="pc">${l.map(j => `<button class="tuile" data-a="ratChoisir" data-v="${e(j.id)}"><span><b>${e(j.nom)}</b><small>${e([j.club, POSTES[j.poste]].filter(Boolean).join(' · '))}</small></span></button>`).join('')}</div>` : '<p class="pc aide">Aucun joueur de la base ne correspond.</p>';
+}
 function montrerBase() {
   const z = $('#resBase'), b = BASE(); if (!z || !etat.base) return;
   if (!b) { z.innerHTML = '<p class="pc aide">Base de joueurs indisponible pour l\'instant : reconnecte-toi une fois à internet.</p>'; return; }
@@ -732,6 +748,7 @@ let frappe;
 document.addEventListener('input', ev => {
   const n = ev.target;
   if (n.dataset.lec !== undefined) { clearTimeout(frappe); frappe = setTimeout(apercu, 150); return; }
+  if (n.hasAttribute('data-rat')) { etat.ratQ = n.value; clearTimeout(frappe); frappe = setTimeout(montrerRat, 120); return; }
   if (n.dataset.base && etat.base) { etat.base[n.dataset.base] = n.value; clearTimeout(frappe); frappe = setTimeout(montrerBase, 120); return; }
   if (n.dataset.i) { if (n.dataset.i === 'qMatch') etat.q = n.value; else etat.j.q = n.value; clearTimeout(frappe); frappe = setTimeout(rendre, 180); }
   else if (n.tagName === 'TEXTAREA' && n.dataset.c) { clearTimeout(n._t); const p = etat.pan; n._t = setTimeout(() => n.isConnected && etat.pan === p && C[n.dataset.c](n.dataset.v, n.value), 500); } // gardé même si l'appli se ferme en pleine phrase
