@@ -266,6 +266,8 @@ function chargerForme(id, m) {
     .then(() => { if (route().p === 'match' && route().id === id) rendreDoux(); if (formes.get(id).rien) setTimeout(() => formes.delete(id), 30000); });
   return formes.get(id);
 }
+/** Le joueur de la feuille qui porte l'id du joueur des statistiques : un nom voisin ne suffit pas, la note partirait sur un homonyme. */
+const surFeuille = (liste, j) => liste.find(x => x.id === E.canon(j.id));
 /** Joueurs phares d'un match à venir : 3 par équipe, en haut de la page, sans rien demander. */
 function phares(id, m, f) {
   if (!B.LIGUES[m.comp] || !B.pret() || m.st === 'fini' || m.st === 'encours' || m.exemple) return '';
@@ -281,8 +283,8 @@ function phares(id, m, f) {
     ajoute(de(q.top[0]), j => `${v(j.note)} de note moyenne`);
     for (const t of ['Buteur', 'Passeur', 'Créateur', 'Dribbleur']) { const x = mn(t); if (x) ajoute(de(x.id), () => x.valeur); }
     for (const x of q.top.slice(1)) ajoute(de(x), j => `${v(j.note)} de note moyenne`);
-    const sur = j => f[c].joueurs.find(x => x.id === E.canon(j.id) || memeNom(x.nom, j.nom));
-    const etiq = j => { const x = sur(j); return !f[c].joueurs.length ? '' : x ? (x.tit ? (f.probable ? 'titulaire probable' : 'titulaire') : 'remplaçant') : 'absent de la feuille'; };
+    const sur = j => surFeuille(f[c].joueurs, j);
+    const etiq = j => { const x = sur(j); return !f[c].joueurs.length ? '' : x ? (x.tit ? (f.probable ? 'titulaire probable' : 'titulaire') : 'remplaçant') : f[c].joueurs.some(y => memeNom(y.nom, j.nom)) ? '' : 'absent de la feuille'; };   // un nom voisin : on ne sait pas
     return `<div><h3>${logo(m[c])}${e(m[c].nom)}</h3><div class="carte serre">${choix.map(({ j, pourquoi }) => { const x = sur(j); return `<button class="lj forme" ${x ? `data-a="ouvrirJoueur" data-v="${e(x.id)}"` : `data-a="formeFiche" data-v="${c}|${e(j.id)}"`}><i class="num">${x?.num ?? j.num ?? ''}</i><span class="lj-nom"><b>${e(j.nom)}</b><small>${e([POSTES[j.poste], pourquoi(j), j.buts && !/but/.test(pourquoi(j)) ? `${j.buts} but${s(j.buts)}` : '', etiq(j)].filter(Boolean).join(' · '))}</small></span></button>`; }).join('')}</div></div>`;
   };
   return `<section class="phares"><h2>Joueurs phares</h2><p class="aide">D'après les ${Math.max(r.dom?.nb || 0, r.ext?.nb || 0)} derniers matchs de championnat. Le détail est dans « À surveiller ».</p><div class="deux egal">${equipe('dom')}${equipe('ext')}</div></section>`;
@@ -294,7 +296,7 @@ function vueForme(id, m, f) {
   if (r.rien) return vide(B.pret() ? 'Statistiques indisponibles pour le moment.' : 'Ajoute ta clé BSD dans Réglages pour voir les meilleurs joueurs.');
   const v = x => x == null ? '' : x.toFixed(1).replace('.', ',');
   const bloc = c => { const q = r[c]; if (!q) return `<section class="equipe ${etat.cote === c ? 'on' : ''}"><h2>${logo(m[c])}${e(m[c].nom)}</h2>${vide('Statistiques indisponibles pour cette équipe.')}</section>`;
-    const de = x => q.joueurs.find(j => j.id === x), sur = j => f[c].joueurs.find(x => x.id === E.canon(j.id) || memeNom(x.nom, j.nom)), etiq = j => { const s = sur(j); return !f[c].joueurs.length ? '' : s ? (s.tit ? (f.probable ? 'Titulaire probable' : 'Titulaire') : 'Remplaçant') : 'Absent de la feuille'; };
+    const de = x => q.joueurs.find(j => j.id === x), sur = j => surFeuille(f[c].joueurs, j), etiq = j => { const s = sur(j); return !f[c].joueurs.length ? '' : s ? (s.tit ? (f.probable ? 'Titulaire probable' : 'Titulaire') : 'Remplaçant') : f[c].joueurs.some(y => memeNom(y.nom, j.nom)) ? '' : 'Absent de la feuille'; };
     const ligne = (j, gauche, droite) => { const s = sur(j); return `<button class="lj forme" ${s ? `data-a="ouvrirJoueur" data-v="${e(s.id)}"` : `data-a="formeFiche" data-v="${c}|${e(j.id)}"`}><i class="num">${s?.num ?? j.num ?? ''}</i><span class="lj-nom"><b>${e(j.nom)}</b><small>${e([gauche, etiq(j)].filter(Boolean).join(' · '))}</small></span><span class="val">${droite}</span></button>`; };
     const top = [...q.top, q.gardien].filter(Boolean).map(de);
     return `<section class="equipe ${etat.cote === c ? 'on' : ''}"><h2>${logo(m[c])}${e(m[c].nom)}</h2><p class="aide">${q.nb} dernier${q.nb > 1 ? 's' : ''} match${q.nb > 1 ? 's' : ''} de championnat, du ${court(q.depuis)} au ${court(q.jusqua)}</p>
