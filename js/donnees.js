@@ -52,8 +52,6 @@ async function chargerBase(lire) {
 /** Pour l'écran de recherche : depuis l'appareil d'abord, sinon par le réseau. */
 export const baseJoueurs = async () => { publique || await chargerBase(garde) || await chargerBase(charger); return base; };
 export const indicatif = club => indicatifs?.get(S.slug(club)) || null;
-/** L'id « as-… » d'un joueur du référentiel : exactement ce nom dans ce club, et un seul. */
-export function idBase(nom, club) { const l = (indicatif(club)?.joueurs || []).filter(j => j.id && S.slug(j.nom) === S.slug(nom)); return l.length === 1 ? l[0].id : ''; }
 const ajout = (j, club, c) => ({ ...j, club, comp: c.comp, logo: c.logo, wph: j.ph });
 export const BASE = () => base;
 /** Logo d'un championnat, s'il est connu. */
@@ -75,8 +73,8 @@ export function chercherBase(q, club, comp, max = 60) {
   }
   return out.sort((a, b) => a.r - b.r || (club ? (a.j.num ?? 100) - (b.j.num ?? 100) : 0) || a.j.nom.localeCompare(b.j.nom)).slice(0, club ? 80 : max).map(x => x.j);
 }
-/** Le joueur de la base qui correspond à un nom vu sur une feuille, dans ce club. */
-export function dansBase(nom, club) { const c = base?.clubs && Object.entries(base.clubs).find(([n]) => S.slug(n) === S.slug(club)); const j = c && c[1].joueurs.find(x => memeNom(x.nom, nom)); return j ? ajout(j, c[0], c[1]) : null; }
+/** Le joueur de la base qui porte cet id (as-…, bsd-…), jamais par le nom. */
+export function baseParId(id) { if (!id || !base?.clubs) return null; for (const [n, c] of Object.entries(base.clubs)) { const j = c.joueurs.find(x => x.id === id); if (j) return ajout(j, n, c); } return null; }
 export const depuisAppareil = () => remplir(garde).catch(() => false);
 let enCours = null;
 export function chargerTout() {
